@@ -163,6 +163,8 @@ const HexSnakeStats = (() => {
   }
 
   function modeLabel(mode) {
+    if (mode === "dailyChallenge") return "每日挑戰";
+    if (mode === "spectatorLeague") return "觀戰聯賽";
     if (mode === "relay") return "接力賽";
     if (mode === "autoBattle") return "自動對弈";
     if (mode === "playerAuto") return "P1 Auto";

@@ -1,7 +1,7 @@
 {
   "name": "六角貪食蛇對戰",
   "short_name": "Hex Snake",
-  "description": "A hex-grid snake battle game with character skills, replays, and mobile controls.",
+  "description": "六角格蛇蛇對戰遊戲，支援多角色技能、每日挑戰、AI 觀戰聯賽、重播匯出與行動觸控。",
   "lang": "zh-Hant",
   "start_url": "./",
   "scope": "./",

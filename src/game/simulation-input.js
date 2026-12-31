@@ -222,7 +222,7 @@ import { axialToPixel, flashAttackButton, keyOf, pixelToAxial, releaseAttackButt
           durationMs: Math.round(GameRuntimeState.totalElapsedMs),
           playerCharacterId: GameRuntimeState.playerCharacterId,
           computerCharacterId: GameRuntimeState.computerCharacterId,
-          mode: GameRuntimeState.dailyChallengeSpec ? "dailyChallenge" : GameRuntimeState.trainingMode ? "training" : GameRuntimeState.relayMode ? "relay" : GameRuntimeState.computerBattleMode ? "autoBattle" : endedInAutoMode ? "playerAuto" : "player",
+          mode: GameRuntimeState.spectatorLeague ? "spectatorLeague" : GameRuntimeState.dailyChallengeSpec ? "dailyChallenge" : GameRuntimeState.trainingMode ? "training" : GameRuntimeState.relayMode ? "relay" : GameRuntimeState.computerBattleMode ? "autoBattle" : endedInAutoMode ? "playerAuto" : "player",
           difficulty: GameRuntimeState.computerDifficulty,
           surrendered: Boolean(GameRootState.replay.surrendered),
           highlights: matchHighlights

@@ -12,6 +12,7 @@ import {
   recordLeagueResult,
 } from "../src/game/spectator-league.js";
 import { createInviteQrSvg } from "../src/network/qr-invite.js";
+import { createWebRtcTransport, isWebRtcSupported } from "../src/network/webrtc-transport.js";
 import {
   buildReplayExportPayload,
   parseImportedReplayPayload,
@@ -133,4 +134,77 @@ const importedDirect = parseImportedReplayPayload(JSON.stringify({ snapshots: sa
 assert.equal(importedDirect.ok, true);
 assert.ok(importedDirect.record.id.startsWith("replay-import-"));
 
-console.log("PASS: feature-extensions-test (daily-challenge + spectator-league + qr-invite + replay-codec)");
+// 6. WebRTC DataChannel transport adapter (offer/answer/ICE + bidirectional messaging)
+assert.equal(isWebRtcSupported(function MockPeer() {}), true);
+assert.equal(isWebRtcSupported(undefined), false);
+
+function createMockChannelPair() {
+  const chA = { readyState: "connecting", send(data) { chB.onmessage?.({ data }); }, close() { this.readyState = "closed"; this.onclose?.(); } };
+  const chB = { readyState: "connecting", send(data) { chA.onmessage?.({ data }); }, close() { this.readyState = "closed"; this.onclose?.(); } };
+  return [chA, chB];
+}
+const [hostChannel, guestChannel] = createMockChannelPair();
+let guestPcRef = null;
+const hostMessages = [];
+const guestMessages = [];
+const hostSignals = [];
+const guestSignals = [];
+
+const hostTransport = createWebRtcTransport({
+  role: "host",
+  sendSignal: (signal) => hostSignals.push(signal),
+  onMessage: (msg) => hostMessages.push(msg),
+  peerConnectionFactory: () => ({
+    createDataChannel: () => hostChannel,
+    createOffer: async () => ({ type: "offer", sdp: "mock-offer" }),
+    setLocalDescription: async () => {},
+    setRemoteDescription: async () => {
+      hostChannel.readyState = "open";
+      guestChannel.readyState = "open";
+      hostChannel.onopen?.();
+      guestChannel.onopen?.();
+    },
+    addIceCandidate: async () => {},
+    close() {},
+  }),
+});
+
+const guestTransport = createWebRtcTransport({
+  role: "guest",
+  sendSignal: (signal) => guestSignals.push(signal),
+  onMessage: (msg) => guestMessages.push(msg),
+  peerConnectionFactory: () => {
+    const pc = {
+      setRemoteDescription: async () => {
+        pc.ondatachannel?.({ channel: guestChannel });
+      },
+      createAnswer: async () => ({ type: "answer", sdp: "mock-answer" }),
+      setLocalDescription: async () => {},
+      addIceCandidate: async () => {},
+      close() {},
+    };
+    guestPcRef = pc;
+    return pc;
+  },
+});
+
+await hostTransport.start();
+assert.equal(hostSignals.length, 1);
+assert.equal(hostSignals[0].signalType, "offer");
+await guestTransport.handleSignal(hostSignals[0]);
+assert.equal(guestSignals.length, 1);
+assert.equal(guestSignals[0].signalType, "answer");
+assert.ok(guestPcRef);
+await hostTransport.handleSignal(guestSignals[0]);
+assert.equal(hostTransport.isOpen(), true);
+assert.equal(guestTransport.isOpen(), true);
+assert.equal(hostTransport.send({ type: "snapshot", tick: 7 }), true);
+assert.equal(guestTransport.send({ type: "input", dir: 2 }), true);
+assert.deepEqual(guestMessages, [{ type: "snapshot", tick: 7 }]);
+assert.deepEqual(hostMessages, [{ type: "input", dir: 2 }]);
+hostTransport.close();
+guestTransport.close();
+assert.equal(hostTransport.isOpen(), false);
+assert.equal(guestTransport.state(), "closed");
+
+console.log("PASS: feature-extensions-test (daily-challenge + spectator-league + qr-invite + replay-codec + webrtc-transport)");
