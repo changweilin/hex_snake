@@ -176,24 +176,24 @@ async function checkSourceModuleGame(context, url, errors) {
   console.log("ok - module loader bootstraps gameplay and shows initial UI");
 }
 
-async function checkDistFallback(context, url, mode, errors) {
+async function checkDistEsbuildBundle(context, url, mode, errors) {
   const page = await newCheckedPage(context, `dist ${mode}`, errors);
   await page.goto(`${url}?hexSnakeLoader=${mode}`, { waitUntil: "load", timeout: actionTimeoutMs });
-  await page.waitForFunction(() => window.__HEX_SNAKE_BUNDLED_LEGACY__ && window.HexSnakeState && window.HexSnakeUI, null, { timeout: actionTimeoutMs });
+  await page.waitForFunction(() => window.__HEX_SNAKE_BUNDLED_ESM__ && window.__HEX_SNAKE_MODULE_GAME__ && window.HexSnakeState && window.HexSnakeUI, null, { timeout: actionTimeoutMs });
   await page.waitForFunction(() => document.querySelectorAll("#playerCharacter option").length > 0, null, { timeout: actionTimeoutMs });
   const result = await evaluateAfterNavigationSettles(page, () => ({
-    bundled: Boolean(window.__HEX_SNAKE_BUNDLED_LEGACY__),
+    bundledEsm: Boolean(window.__HEX_SNAKE_BUNDLED_ESM__),
     hasModuleGame: Boolean(window.__HEX_SNAKE_MODULE_GAME__),
-    hasModuleShadow: Boolean(window.__HEX_SNAKE_MODULE_SHADOW__),
+    bootstrapsGameplay: Boolean(window.__HEX_SNAKE_MODULE_GAME__?.bootstrapsGameplay),
     overlayShows: Boolean(document.querySelector("#overlay")?.classList.contains("show")),
     characterOptions: document.querySelectorAll("#playerCharacter option").length
   }));
   await closeCheckedPage(page);
 
-  assertOk(result.bundled, `dist ${mode} did not use bundled legacy loader: ${JSON.stringify(result)}`);
-  assertOk(!result.hasModuleGame && !result.hasModuleShadow, `dist ${mode} created module contracts: ${JSON.stringify(result)}`);
-  assertOk(result.overlayShows && result.characterOptions > 0, `dist ${mode} did not boot legacy UI: ${JSON.stringify(result)}`);
-  console.log(`ok - dist ${mode} falls back to bundled legacy loader`);
+  assertOk(result.bundledEsm, `dist ${mode} did not use esbuild ESM bundle: ${JSON.stringify(result)}`);
+  assertOk(result.hasModuleGame && result.bootstrapsGameplay, `dist ${mode} did not bootstrap module game: ${JSON.stringify(result)}`);
+  assertOk(result.overlayShows && result.characterOptions > 0, `dist ${mode} did not boot UI: ${JSON.stringify(result)}`);
+  console.log(`ok - dist ${mode} boots via esbuild ESM bundle`);
 }
 
 async function main() {
@@ -220,8 +220,8 @@ async function main() {
   try {
     await checkSourceModuleShadow(context, sourceServer.url, errors);
     await checkSourceModuleGame(context, sourceServer.url, errors);
-    await checkDistFallback(context, distServer.url, "module-shadow", errors);
-    await checkDistFallback(context, distServer.url, "module", errors);
+    await checkDistEsbuildBundle(context, distServer.url, "module-shadow", errors);
+    await checkDistEsbuildBundle(context, distServer.url, "module", errors);
     if (errors.length) throw new Error(errors.join("\n"));
     console.log("Module loader smoke test passed.");
   } finally {

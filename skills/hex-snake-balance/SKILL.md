@@ -9,6 +9,8 @@ Use this skill whenever changing battle balance, character matchup tuning, food/
 
 ## Sources
 
+- `TODO.md`: Active backlog & strategy retrain gate status.
+- `doc/strategy-optimization-sop.md`: Daily/overnight AI strategy optimization profiles and promotion gate rules.
 - `data/balance.json`: Rule parameters, UI limits/defaults, simulation thresholds, and player model defaults.
 - `data/characters.json`: Character ids, food preferences, colors, and special food flags.
 - `tools/sim-core.js`: Simulation rules and metrics.
@@ -35,9 +37,18 @@ Use this skill whenever changing battle balance, character matchup tuning, food/
 
 ## Commands
 
-Project tests on Windows:
-```bash
-npm.cmd test
+Fast verification on Windows:
+```powershell
+npm.cmd run check:static
+npm.cmd run test:quick
+```
+
+Full release / E2E / strategy gate verification:
+```powershell
+npm.cmd run test:heavy
+npm.cmd run test:e2e
+npm.cmd run evaluate:strategy-gate
+npm.cmd run release:check
 ```
 
 Smoke matrix:

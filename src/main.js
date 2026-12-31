@@ -27,7 +27,7 @@ const pageLoadingProgress = (() => {
   function finish() {
     if (!root) return;
     completed = true;
-    set(100, "Ready");
+    set(100, "準備就緒");
     window.clearTimeout(slowLoadTimer);
     window.clearTimeout(portraitTimer);
     window.clearTimeout(hideTimer);
@@ -44,7 +44,7 @@ const pageLoadingProgress = (() => {
     completed = true;
     window.clearTimeout(slowLoadTimer);
     window.clearTimeout(portraitTimer);
-    set(100, "Load failed");
+    set(100, "載入失敗");
     root.classList.add("is-error");
   }
 
@@ -158,45 +158,12 @@ const pageLoadingProgress = (() => {
   return { set, finish, fail };
 })();
 
-async function loadLegacyModules() {
-  // Keep the legacy code in one module scope while the source is split into smaller files.
-  const sources = ["src/platform/web.js", "src/rules-core.js", "src/state.js", "src/dom.js", "src/ui.js", "src/network.js", "src/characters.js", "src/audio.js", "src/replay.js", "src/stats.js", "src/about.js", "src/ai.js", "src/render.js", "src/game.js"];
-  let loaded = 0;
-
-  pageLoadingProgress.set(8, "Preparing");
-  if (window.__HEX_SNAKE_BUNDLED_LEGACY__) {
-    pageLoadingProgress.set(96, "Starting");
-    return;
-  }
-
-  const parts = await Promise.all(sources.map(async source => {
-    const response = await fetch(source);
-    if (!response.ok) throw new Error(`Failed to load ${source}: ${response.status}`);
-    const text = await response.text();
-    loaded += 1;
-    pageLoadingProgress.set(8 + (loaded / sources.length) * 84, `Loading ${loaded}/${sources.length}`);
-    return `\n/* ${source} */\n${text}`;
-  }));
-
-  pageLoadingProgress.set(96, "Starting");
-  const bundleUrl = URL.createObjectURL(new Blob([parts.join("\n")], { type: "text/javascript" }));
-  try {
-    await import(bundleUrl);
-  } finally {
-    URL.revokeObjectURL(bundleUrl);
-  }
-}
-
 function selectedLoaderMode() {
   const params = new URLSearchParams(window.location.search);
-  return (params.get("hexSnakeLoader") || "legacy").trim().toLowerCase();
+  return (params.get("hexSnakeLoader") || "module").trim().toLowerCase();
 }
 
 async function loadModuleShadowEntry() {
-  if (window.__HEX_SNAKE_BUNDLED_LEGACY__) {
-    return loadLegacyModules();
-  }
-
   pageLoadingProgress.set(8, "Preparing module shadow");
   const moduleShadow = await import("./main-module.js");
   await moduleShadow.loadModuleShadow();
@@ -204,10 +171,6 @@ async function loadModuleShadowEntry() {
 }
 
 async function loadModuleGameEntry() {
-  if (window.__HEX_SNAKE_BUNDLED_LEGACY__) {
-    return loadLegacyModules();
-  }
-
   pageLoadingProgress.set(8, "Preparing module loader");
   const moduleEntry = await import("./main-module.js");
   const contract = await moduleEntry.loadModuleGame();
@@ -219,9 +182,8 @@ async function loadModuleGameEntry() {
 
 async function loadAppModules() {
   const mode = selectedLoaderMode();
-  if (mode === "legacy") return loadLegacyModules();
   if (mode === "module-shadow") return loadModuleShadowEntry();
-  if (mode === "module") return loadModuleGameEntry();
+  if (mode === "module" || mode === "legacy") return loadModuleGameEntry();
   throw new Error(`Unknown Hex Snake loader mode: ${mode}`);
 }
 

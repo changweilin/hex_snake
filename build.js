@@ -2,6 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const os = require("os");
 const { spawn } = require("child_process");
+const esbuild = require("esbuild");
 
 const root = __dirname;
 const outDir = path.join(root, "dist");
@@ -11,30 +12,15 @@ const audioManifestPath = path.join(root, "assets", "audio", "characters", "mani
 const buildArgs = new Set(process.argv.slice(2));
 const buildTarget = buildArgs.has("--mobile") ? "mobile" : "web";
 const platformSource = buildTarget === "mobile" ? "src/platform/mobile.js" : "src/platform/web.js";
-const legacySources = [
-  platformSource,
-  "src/rules-core.js",
-  "src/state.js",
-  "src/dom.js",
-  "src/ui.js",
-  "src/network.js",
-  "src/characters.js",
-  "src/audio.js",
-  "src/replay.js",
-  "src/stats.js",
-  "src/about.js",
-  "src/ai.js",
-  "src/render.js",
-  "src/game.js"
-];
 const bundlePath = "assets/app.bundle.js";
 const bundleMapPath = `${bundlePath}.map`;
 const moduleLoaderStrategy = Object.freeze({
-  strategy: "bundled-legacy-fallback",
-  defaultMode: "legacy",
+  strategy: "esbuild-esm-bundle",
+  defaultMode: "module",
+  bundler: "esbuild",
   productionEntrypoint: bundlePath,
   sourceModuleEntry: "src/main-module.js",
-  activationGate: "module-bundle-source-map-release-gate"
+  activationGate: "esbuild-esm-source-map-active"
 });
 const buildVersion = (process.env.HEX_SNAKE_BUILD_VERSION || new Date().toISOString())
   .replace(/[^a-zA-Z0-9_.-]/g, "-");
@@ -447,36 +433,101 @@ function buildIndexHtml() {
   return source.replace(scriptTag, replacement);
 }
 
-function createLegacyBundle() {
-  const bundleSources = ["src/main.js", ...legacySources];
-  const chunks = [
-    "window.__HEX_SNAKE_BUNDLED_LEGACY__ = true;",
+async function createEsbuildBundles() {
+  const platformAliasPlugin = {
+    name: "hex-snake-platform-alias",
+    setup(build) {
+      if (buildTarget !== "mobile") return;
+      build.onResolve({ filter: /^\.\/platform\/web\.js$/ }, args => {
+        if (args.resolveDir === path.join(root, "src")) {
+          return { path: path.join(root, platformSource) };
+        }
+        return null;
+      });
+    }
+  };
+
+  const entryContents = [
+    `import { loadModuleGame } from "./src/main-module.js";`,
+    `window.__HEX_SNAKE_BUNDLED_ESM__ = true;`,
     `window.__HEX_SNAKE_APP_VERSION__ = ${JSON.stringify(appVersion)};`,
     `window.__HEX_SNAKE_BUILD_VERSION__ = ${JSON.stringify(buildVersion)};`,
     `window.__HEX_SNAKE_BUILD_TARGET__ = ${JSON.stringify(buildTarget)};`,
     `window.__HEX_SNAKE_IMAGE_FORMAT__ = ${JSON.stringify(deployImageFormat)};`,
-    `window.__HEX_SNAKE_AUDIO_FORMAT__ = ${JSON.stringify(deployAudioFormat)};`
-  ];
+    `window.__HEX_SNAKE_AUDIO_FORMAT__ = ${JSON.stringify(deployAudioFormat)};`,
+    `function finishPageLoading() {`,
+    `  const root = document.getElementById("pageLoadingProgress");`,
+    `  const label = document.getElementById("pageLoadingLabel");`,
+    `  if (!root) return;`,
+    `  root.style.setProperty("--page-loading-progress", "100%");`,
+    `  root.setAttribute("aria-valuenow", "100");`,
+    `  if (label) label.textContent = "Ready";`,
+    `  window.setTimeout(() => {`,
+    `    root.classList.add("is-complete");`,
+    `    window.setTimeout(() => { root.hidden = true; }, 240);`,
+    `  }, 180);`,
+    `}`,
+    `loadModuleGame().then(() => {`,
+    `  if (document.readyState === "complete") {`,
+    `    finishPageLoading();`,
+    `    return;`,
+    `  }`,
+    `  window.addEventListener("load", finishPageLoading, { once: true });`,
+    `}).catch(error => {`,
+    `  console.error(error);`,
+    `  const root = document.getElementById("pageLoadingProgress");`,
+    `  const label = document.getElementById("pageLoadingLabel");`,
+    `  if (root) {`,
+    `    root.style.setProperty("--page-loading-progress", "100%");`,
+    `    root.classList.add("is-error");`,
+    `  }`,
+    `  if (label) label.textContent = "Load failed";`,
+    `  const message = document.createElement("pre");`,
+    `  message.style.cssText = "white-space:pre-wrap;color:#fca5a5;background:#111720;padding:16px;border-radius:8px;max-width:720px";`,
+    `  message.textContent = "Hex Snake failed to load modules.\\n" + (error?.stack || error?.message || error);`,
+    `  document.body.appendChild(message);`,
+    `});`
+  ].join("\n");
 
-  bundleSources.forEach(source => {
-    const code = fs.readFileSync(path.join(root, source), "utf8");
-    chunks.push(`\n/* ${source} */\n${code}`);
-  });
+  const [jsResult, cssResult] = await Promise.all([
+    esbuild.build({
+      stdin: {
+        contents: entryContents,
+        resolveDir: root,
+        sourcefile: "esbuild-entry.js",
+        loader: "js"
+      },
+      bundle: true,
+      format: "esm",
+      platform: "browser",
+      target: ["es2020"],
+      sourcemap: true,
+      outfile: path.join(outDir, bundlePath),
+      write: false,
+      plugins: [platformAliasPlugin],
+      logLevel: "warning"
+    }),
+    esbuild.build({
+      entryPoints: [path.join(root, "src/styles.css")],
+      bundle: true,
+      sourcemap: false,
+      outfile: path.join(outDir, "src/styles.css"),
+      write: false,
+      logLevel: "warning"
+    })
+  ]);
 
-  chunks.push(`\n//# sourceMappingURL=${path.basename(bundleMapPath)}`);
-
-  const map = {
-    version: 3,
-    file: path.basename(bundlePath),
-    sources: bundleSources,
-    sourcesContent: bundleSources.map(source => fs.readFileSync(path.join(root, source), "utf8")),
-    names: [],
-    mappings: ""
-  };
+  const jsFile = jsResult.outputFiles.find(file => file.path.endsWith(".js"));
+  const mapFile = jsResult.outputFiles.find(file => file.path.endsWith(".js.map"));
+  const cssFile = cssResult.outputFiles.find(file => file.path.endsWith(".css"));
+  if (!jsFile || !mapFile || !cssFile) {
+    throw new Error("esbuild did not produce expected JS, sourcemap, and CSS outputs.");
+  }
 
   return {
-    code: `${chunks.join("\n")}\n`,
-    map: `${JSON.stringify(map, null, 2)}\n`
+    js: jsFile.text,
+    map: mapFile.text,
+    css: cssFile.text
   };
 }
 
@@ -569,7 +620,7 @@ const manifest = {
   moduleLoader: moduleLoaderStrategy,
   sourceMap: {
     path: bundleMapPath,
-    mode: "sourcesContent without generated-line mappings"
+    mode: "esbuild-vlq-source-map"
   },
   optimization: {
     images: {
@@ -607,15 +658,15 @@ async function main() {
 
   writeTextFile("index.html", buildIndexHtml(), manifest);
   copyDataDirectory(manifest);
-  copyFile("src/styles.css", manifest);
   staticUiAssets.forEach(relativePath => copyFile(relativePath, manifest));
   await copyRuntimeAssets(collectRuntimeAssets(), manifest);
   copyFile("manifest.webmanifest", manifest);
   copyFile("offline.html", manifest);
 
-  const legacyBundle = createLegacyBundle();
-  writeTextFile(bundlePath, legacyBundle.code, manifest);
-  writeTextFile(bundleMapPath, legacyBundle.map, manifest);
+  const bundles = await createEsbuildBundles();
+  writeTextFile("src/styles.css", bundles.css, manifest);
+  writeTextFile(bundlePath, bundles.js, manifest);
+  writeTextFile(bundleMapPath, bundles.map, manifest);
 
   const precacheUrls = [
     "index.html",

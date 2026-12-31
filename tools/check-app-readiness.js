@@ -222,9 +222,13 @@ function checkDistBuild(packageInfo) {
   });
 
   const bundle = readText("dist/assets/app.bundle.js");
-  ["__HEX_SNAKE_BUNDLED_LEGACY__", "__HEX_SNAKE_APP_VERSION__", "__HEX_SNAKE_BUILD_VERSION__", "__HEX_SNAKE_BUILD_TARGET__"].forEach(marker => {
+  ["__HEX_SNAKE_BUNDLED_ESM__", "__HEX_SNAKE_APP_VERSION__", "__HEX_SNAKE_BUILD_VERSION__", "__HEX_SNAKE_BUILD_TARGET__"].forEach(marker => {
     if (!bundle.includes(marker)) fail(`dist/assets/app.bundle.js is missing ${marker}.`);
   });
+  const sourceMap = readJson("dist/assets/app.bundle.js.map");
+  if (!Array.isArray(sourceMap.sources) || !sourceMap.sources.length || !sourceMap.mappings) {
+    fail("dist/assets/app.bundle.js.map is missing real esbuild sources or VLQ mappings.");
+  }
   if (!["web", "mobile"].includes(manifest.buildTarget)) {
     fail(`dist build manifest has invalid buildTarget ${manifest.buildTarget}.`);
   }

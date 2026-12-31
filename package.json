@@ -24,16 +24,15 @@
     "simulate:ai-cross": "node tools/run-ai-cross-play.js",
     "optimize:strategy": "node tools/run-strategy-optimization.js",
     "test:smoke": "node tools/smoke-test.js",
+    "test:e2e": "node tools/run-e2e.js",
     "test:network": "node tools/network-room-routing-test.js",
     "test:module-loader": "node tools/module-loader-smoke-test.js",
     "test:mobile": "node tools/mobile-smoke-test.js",
     "test:mobile-platform": "node tools/mobile-platform-adapter-test.js",
     "test:offline": "node tools/offline-smoke-test.js",
-    "audit:esm-map": "node tools/audit-esm-export-map.js",
-    "audit:globals": "node tools/audit-legacy-globals.js",
-    "audit:state-boundary": "node tools/audit-state-boundary.js",
     "check:assets": "node tools/check-assets.js",
     "check:size": "node tools/check-dist-size.js",
+    "check:static": "node tools/check-static.js",
     "app:check": "node tools/check-app-readiness.js",
     "store:check": "node tools/check-store-readiness.js",
     "cap:copy": "npm run build:mobile && npx cap copy",
@@ -52,13 +51,15 @@
     "data:check": "node tools/check-utf8-json.js",
     "text:check": "node tools/check-text-encoding.js",
     "test": "node tools/run-tests.js",
-    "test:quick": "node tools/run-tests.js --quick"
+    "test:quick": "node tools/run-tests.js --quick",
+    "test:heavy": "node tools/run-tests.js --heavy-only"
   },
   "devDependencies": {
     "@capacitor/android": "^8.3.4",
     "@capacitor/cli": "^8.3.4",
     "@capacitor/ios": "^8.3.4",
     "@ffmpeg-installer/ffmpeg": "^1.1.0",
+    "esbuild": "^0.28.2",
     "playwright": "^1.44.0"
   },
   "dependencies": {

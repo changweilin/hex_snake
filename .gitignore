@@ -1,6 +1,8 @@
-dev.log
-dev.err.log
-debug.log
+*.log
+{}
++
+$err
+$out
 dist/
 reports/
 node_modules/

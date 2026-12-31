@@ -19,20 +19,20 @@
     <div class="page-loading-card">
       <div class="page-loading-copy">
         <span class="page-loading-kicker">HEX SNAKE</span>
-        <strong class="page-loading-title">Loading arena</strong>
+        <strong class="page-loading-title">載入競技場</strong>
       </div>
       <figure class="page-loading-portrait" id="pageLoadingPortrait" hidden>
         <img id="pageLoadingPortraitImage" alt="" decoding="async">
         <figcaption class="page-loading-portrait-caption">
-          <span id="pageLoadingPortraitName">Character</span>
-          <span id="pageLoadingPortraitVariant">Human portrait</span>
+          <span id="pageLoadingPortraitName">角色</span>
+          <span id="pageLoadingPortraitVariant">角色立繪</span>
         </figcaption>
       </figure>
       <div class="page-loading-status">
         <div class="page-loading-track" aria-hidden="true">
           <span class="page-loading-bar"></span>
         </div>
-        <span class="page-loading-label" id="pageLoadingLabel">Loading...</span>
+        <span class="page-loading-label" id="pageLoadingLabel">載入中...</span>
       </div>
     </div>
   </div>
@@ -82,7 +82,7 @@
           <div class="dialog">
             <div id="winnerPortrait" hidden></div>
             <h2 id="overlayTitle">準備開局</h2>
-            <p id="overlayText">每吃 1 個食物獲得 2 點能量，集滿 6 點獲得 1 枚炸彈，最多 3 枚；HP 上限為（蛇長 + 1）× 10；能量與炸彈都滿時，施放消耗炸彈的招式會立刻把滿能量轉為 1 枚炸彈；小招消耗目前最高的食物庫存 2 點與 1 枚炸彈，大招消耗 2 枚炸彈與四種庫存各 2 點。</p>
+            <p id="overlayText">吃食物集能與強化屬性，集滿炸彈即可施放小招或大招；詳細規則與數值可點擊「規則」查看。</p>
             <div class="result-highlights" id="resultHighlights" hidden></div>
             <div class="dialog-actions">
               <button id="startButton" type="button">開始</button>
@@ -136,18 +136,18 @@
           <svg class="settings-action-icon surrender-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h2v18H5V3Z"/><path d="M8 4h11l-2.2 4 2.2 4H8V4Z"/></svg>
           <span class="settings-action-label">投降</span>
         </button>
-        <button class="network-toggle" id="networkToggle" type="button" aria-expanded="false" aria-controls="networkContent" title="Link" aria-label="Link">
-          <span class="gm-letter" aria-hidden="true">Link</span>
-          <span class="settings-action-label">Link</span>
+        <button class="network-toggle" id="networkToggle" type="button" aria-expanded="false" aria-controls="networkContent" title="連線" aria-label="連線">
+          <span class="gm-letter" aria-hidden="true">連線</span>
+          <span class="settings-action-label">連線</span>
         </button>
         </div>
         <div class="settings-content" id="settingsContent" hidden aria-modal="true" role="dialog" aria-label="開局設定">
         <div class="settings-dialog">
         <div class="settings-panel-header">
           <strong>開局設定</strong>
-          <div class="settings-page-bars" role="tablist" aria-label="Settings pages">
-            <button class="settings-page-bar is-active" type="button" role="tab" data-settings-page-button="settings" aria-label="Settings page" aria-selected="true"></button>
-            <button class="settings-page-bar" type="button" role="tab" data-settings-page-button="gm" aria-label="GM page" aria-selected="false"></button>
+          <div class="settings-page-bars" role="tablist" aria-label="設定分頁">
+            <button class="settings-page-bar is-active" type="button" role="tab" data-settings-page-button="settings" aria-label="一般設定" aria-selected="true">一般</button>
+            <button class="settings-page-bar" type="button" role="tab" data-settings-page-button="gm" aria-label="GM 設定" aria-selected="false">GM</button>
           </div>
           <button class="secondary settings-panel-close" id="settingsCloseButton" type="button" aria-label="關閉開局設定">&times;</button>
         </div>
@@ -266,9 +266,9 @@
         <div class="settings-dialog">
         <div class="settings-panel-header">
           <strong>GM 設定</strong>
-          <div class="settings-page-bars" role="tablist" aria-label="Settings pages">
-            <button class="settings-page-bar" type="button" role="tab" data-settings-page-button="settings" aria-label="Settings page" aria-selected="false"></button>
-            <button class="settings-page-bar is-active" type="button" role="tab" data-settings-page-button="gm" aria-label="GM page" aria-selected="true"></button>
+          <div class="settings-page-bars" role="tablist" aria-label="設定分頁">
+            <button class="settings-page-bar" type="button" role="tab" data-settings-page-button="settings" aria-label="一般設定" aria-selected="false">一般</button>
+            <button class="settings-page-bar is-active" type="button" role="tab" data-settings-page-button="gm" aria-label="GM 設定" aria-selected="true">GM</button>
           </div>
           <button class="secondary settings-panel-close" id="gmCloseButton" type="button" aria-label="關閉 GM 設定">&times;</button>
         </div>
@@ -329,20 +329,20 @@
         <div class="settings-content" id="networkContent" hidden aria-modal="true" role="dialog" aria-label="LAN Wi-Fi multiplayer">
         <div class="settings-dialog">
         <div class="settings-panel-header">
-          <strong>LAN / Wi-Fi</strong>
-          <button class="secondary settings-panel-close" id="networkCloseButton" type="button" aria-label="Close LAN Wi-Fi">&times;</button>
+          <strong>區域連線</strong>
+          <button class="secondary settings-panel-close" id="networkCloseButton" type="button" aria-label="關閉區域連線">&times;</button>
         </div>
         <div class="settings-modal-body">
           <section class="network-section" id="networkPanel" aria-label="LAN Wi-Fi multiplayer">
-            <h2>LAN / Wi-Fi</h2>
+            <h2>LAN / Wi-Fi 雙人連線</h2>
             <div class="network-room-row">
-              <button id="networkCreateButton" type="button">Host</button>
-              <input id="networkRoomCodeInput" type="text" maxlength="4" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" aria-label="Room code">
+              <button id="networkCreateButton" type="button">建立房間</button>
+              <input id="networkRoomCodeInput" type="text" maxlength="4" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="房號" aria-label="房號">
             </div>
             <div id="networkInvitePanel" class="network-invite-panel" hidden>
               <div class="network-invite-header">
-                <span>Scan to join</span>
-                <button id="networkCopyInviteButton" class="secondary network-copy-button" type="button">Copy</button>
+                <span>掃碼加入</span>
+                <button id="networkCopyInviteButton" class="secondary network-copy-button" type="button">複製</button>
               </div>
               <div id="networkInviteQr" class="network-invite-qr" aria-label="LAN join QR code"></div>
               <a id="networkInviteUrl" class="network-invite-url" href="#" target="_blank" rel="noopener noreferrer"></a>
@@ -354,7 +354,7 @@
                 <span>公開</span>
               </span>
             </label>
-            <div id="networkStatus" class="network-status" role="status" aria-live="polite">LAN mode ready.</div>
+            <div id="networkStatus" class="network-status" role="status" aria-live="polite">區域連線就緒。</div>
           </section>
         </div>
         </div>
@@ -448,7 +448,7 @@
   <div class="replay-modal match-history-modal" id="replayModal" hidden aria-modal="true" role="dialog" aria-labelledby="replayTitle">
     <div class="replay-dialog match-history-dialog">
       <div class="replay-header">
-        <h2 id="replayTitle">Match History / 戰報</h2>
+        <h2 id="replayTitle">戰報與紀錄</h2>
         <button id="replayModalClose" class="secondary replay-close" type="button" aria-label="關閉戰報">&times;</button>
       </div>
       <div class="match-history-tabs" role="tablist" aria-label="戰報分類">
@@ -496,9 +496,6 @@
             <button id="matchHistoryShareCopyButton" type="button">複製戰報</button>
             <button id="matchHistorySystemShareButton" class="secondary" type="button">系統分享</button>
           </div>
-        </div>
-        <div class="result-share-panel" id="resultSharePanel" hidden>
-          <div id="shareResultStatus" class="result-share-status" role="status" aria-live="polite" hidden></div>
         </div>
       </div>
     </div>

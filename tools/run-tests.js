@@ -94,6 +94,9 @@ const characterById = buildCharacterMap(characters);
 
 const tests = [];
 const quickMode = process.argv.includes("--quick");
+const heavyOnlyMode = process.argv.includes("--heavy-only");
+const filterArg = process.argv.find(arg => arg.startsWith("--filter="));
+const filterText = filterArg ? filterArg.slice("--filter=".length).trim().toLowerCase() : "";
 const slowTestPatterns = [
   /100 match smoke test/,
   /each character big attack/,
@@ -2664,11 +2667,16 @@ test("apply-ai-strategy builds complete character strategy data", () => {
   assert.equal(updateIndex(strategyData, characters), false);
 });
 
-const selectedTests = quickMode
-  ? tests.filter(({ name }) => !slowTestPatterns.some(pattern => pattern.test(name)))
-  : tests;
+const isSlowTest = name => slowTestPatterns.some(pattern => pattern.test(name));
+const selectedTests = tests.filter(({ name }) => {
+  if (quickMode && isSlowTest(name)) return false;
+  if (heavyOnlyMode && !isSlowTest(name)) return false;
+  if (filterText && !name.toLowerCase().includes(filterText)) return false;
+  return true;
+});
 
 async function runSelectedTests() {
+  const startedAt = Date.now();
   let failed = 0;
   for (const { name, fn } of selectedTests) {
     try {
@@ -2680,11 +2688,14 @@ async function runSelectedTests() {
       console.error(error.stack || error.message);
     }
   }
+  const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(2);
 
   if (failed) {
+    console.error(`${failed}/${selectedTests.length} tests failed (${elapsedSec}s).`);
     process.exit(1);
   } else {
-    console.log(`${selectedTests.length}${quickMode ? `/${tests.length}` : ""} tests passed.`);
+    const scope = quickMode || heavyOnlyMode || filterText ? `/${tests.length}` : "";
+    console.log(`${selectedTests.length}${scope} tests passed (${elapsedSec}s).`);
     process.exit(0);
   }
 }

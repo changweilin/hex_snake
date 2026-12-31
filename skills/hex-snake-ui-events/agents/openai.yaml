@@ -1,4 +1,0 @@
-interface:
-  display_name: "Hex Snake UI Events"
-  short_description: "Maintain Hex Snake UI state, DOM wiring, and input flows."
-  default_prompt: "Use $hex-snake-ui-events to inspect or change Hex Snake UI event and DOM logic."

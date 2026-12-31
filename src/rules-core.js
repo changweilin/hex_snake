@@ -129,10 +129,17 @@
       const next = nextWrappedCell(cell, direction, radius, directions);
       return cellIndexByKey.get(keyOf(next));
     }));
-    const nearbyOne = cells.map(cell => cells
-      .map((candidate, index) => ({ candidate, index }))
-      .filter(({ candidate }) => hexDistance(candidate, cell) <= 1)
-      .map(({ index }) => index));
+    const nearbyOne = cells.map((cell, index) => {
+      const list = [index];
+      const dirs = directionList(directions);
+      for (let d = 0; d < dirs.length; d += 1) {
+        const candidate = nextCell(cell, d, dirs);
+        if (!isInside(candidate, radius)) continue;
+        const candidateIndex = cellIndexByKey.get(keyOf(candidate));
+        if (Number.isInteger(candidateIndex)) list.push(candidateIndex);
+      }
+      return list;
+    });
     const wrappedDistances = cells.map((_, sourceIndex) => {
       const row = new Uint16Array(cells.length);
       row.fill(65535);

@@ -290,10 +290,38 @@ function createAiDecisionCache(fighter, opponent, now) {
     now,
     damageMaps: new Map(),
     foodResourceValues: new Map(),
+    occupiedBitsets: new WeakMap(),
     occupiedSignatures: new WeakMap(),
     reachableSpaces: new Map(),
     targetBenefits: new Map()
   };
+}
+
+function ensureSimBfsBuffers(state) {
+  const cellCount = state.cells?.length || 0;
+  if (!cellCount || !state.cellIndexByKey) return null;
+  if (!state._bfsVisitedEpoch || state._bfsVisitedEpoch.length !== cellCount) {
+    state._bfsVisitedEpoch = new Uint32Array(cellCount);
+    state._bfsQueue = new Int16Array(cellCount);
+    state._bfsEpoch = 0;
+    state._bitsetWords = (cellCount + 31) >>> 5;
+  }
+  return state;
+}
+
+function occupiedBitsetFor(state, occupied) {
+  const buffers = ensureSimBfsBuffers(state);
+  if (!buffers) return null;
+  const cache = state.aiDecisionCache;
+  if (cache?.occupiedBitsets?.has(occupied)) return cache.occupiedBitsets.get(occupied);
+  const bits = new Uint32Array(buffers._bitsetWords);
+  const indexByKey = state.cellIndexByKey;
+  for (const key of occupied) {
+    const idx = indexByKey.get(key);
+    if (idx !== undefined) bits[idx >>> 5] |= 1 << (idx & 31);
+  }
+  if (cache?.occupiedBitsets) cache.occupiedBitsets.set(occupied, bits);
+  return bits;
 }
 
 function withAiDecisionCache(state, fighter, opponent, callback) {
@@ -314,11 +342,20 @@ function activeCacheFor(state, fighter) {
 
 function occupiedSignature(state, occupied) {
   const cache = state.aiDecisionCache;
-  if (!cache) return [...occupied].sort().join(";");
-  const cached = cache.occupiedSignatures.get(occupied);
-  if (cached) return cached;
-  const signature = [...occupied].sort().join(";");
-  cache.occupiedSignatures.set(occupied, signature);
+  if (cache) {
+    const cached = cache.occupiedSignatures.get(occupied);
+    if (cached) return cached;
+  }
+  const bits = occupiedBitsetFor(state, occupied);
+  let signature;
+  if (bits) {
+    const parts = new Array(bits.length);
+    for (let i = 0; i < bits.length; i += 1) parts[i] = bits[i].toString(36);
+    signature = parts.join(",");
+  } else {
+    signature = [...occupied].sort().join(";");
+  }
+  if (cache) cache.occupiedSignatures.set(occupied, signature);
   return signature;
 }
 
@@ -1095,29 +1132,39 @@ function movementFoodKeySet(state) {
 }
 
 function advanceMovementSnake(snake, option, foodKeys) {
-  const nextFoodKeys = new Set(foodKeys);
-  const nextSnake = [option.next, ...snake];
-  if (nextFoodKeys.has(keyOf(option.next))) {
-    nextFoodKeys.delete(keyOf(option.next));
-  } else {
-    nextSnake.pop();
+  const nextKey = keyOf(option.next);
+  const ateFood = foodKeys.has(nextKey);
+  let nextFoodKeys = foodKeys;
+  if (ateFood) {
+    nextFoodKeys = new Set(foodKeys);
+    nextFoodKeys.delete(nextKey);
+  }
+  const len = ateFood ? snake.length + 1 : snake.length;
+  const nextSnake = new Array(len);
+  nextSnake[0] = option.next;
+  const copyCount = len - 1;
+  for (let i = 0; i < copyCount; i += 1) {
+    nextSnake[i + 1] = snake[i];
   }
   return { snake: nextSnake, foodKeys: nextFoodKeys };
 }
 
 function terminalMobilityPenalty(state, fighter, opponent, snake, currentDir, target, foodKeys, perceivedOpponent, opponentThreat, distanceToTarget) {
   const occupied = movementOccupiedSetForSnake(state, fighter, opponent, snake);
-  const options = DIRECTIONS
-    .map((_, direction) => {
-      if (!canTurn(snake, currentDir, direction)) return null;
-      return movementOptionForState(state, fighter, opponent, snake, currentDir, direction, target, occupied, perceivedOpponent, opponentThreat, distanceToTarget);
-    })
-    .filter(Boolean);
-  if (!options.length) return 1200;
-  const hardSafe = options.filter(option => !option.blocked && !option.headThreat && !option.deadEnd && !option.lethalThreat);
-  if (!hardSafe.length) return 1000;
-  if (hardSafe.length === 1) return 36;
-  return 0;
+  let optionCount = 0;
+  let hardSafeCount = 0;
+  for (let direction = 0; direction < DIRECTIONS.length; direction += 1) {
+    if (!canTurn(snake, currentDir, direction)) continue;
+    optionCount += 1;
+    const option = movementOptionForState(state, fighter, opponent, snake, currentDir, direction, target, occupied, perceivedOpponent, opponentThreat, distanceToTarget);
+    if (!option.blocked && !option.headThreat && !option.deadEnd && !option.lethalThreat) {
+      hardSafeCount += 1;
+      if (hardSafeCount >= 2) return 0;
+    }
+  }
+  if (!optionCount) return 1200;
+  if (!hardSafeCount) return 1000;
+  return 36;
 }
 
 function lookaheadMovementScore(state, fighter, opponent, firstOption, target, perceivedOpponent, opponentThreat, distanceToTarget) {
@@ -1132,10 +1179,11 @@ function lookaheadMovementScore(state, fighter, opponent, firstOption, target, p
 
   for (let depth = 1; depth < AI_LOOKAHEAD_DEPTH; depth += 1) {
     const expanded = [];
-    beam.forEach(row => {
+    for (let b = 0; b < beam.length; b += 1) {
+      const row = beam[b];
       const occupied = movementOccupiedSetForSnake(state, fighter, opponent, row.snake);
-      DIRECTIONS.forEach((_, direction) => {
-        if (!canTurn(row.snake, row.dir, direction)) return;
+      for (let direction = 0; direction < DIRECTIONS.length; direction += 1) {
+        if (!canTurn(row.snake, row.dir, direction)) continue;
         const option = movementOptionForState(state, fighter, opponent, row.snake, row.dir, direction, target, occupied, perceivedOpponent, opponentThreat, distanceToTarget);
         const nextStep = advanceMovementSnake(row.snake, option, row.foodKeys);
         expanded.push({
@@ -1145,16 +1193,20 @@ function lookaheadMovementScore(state, fighter, opponent, firstOption, target, p
           score: row.score + row.discount * (option.score + movementHardPenalty(option)),
           discount: row.discount * AI_LOOKAHEAD_FUTURE_DISCOUNT
         });
-      });
-    });
+      }
+    }
     if (!expanded.length) return beam[0].score + beam[0].discount * 1200;
     expanded.sort((a, b) => a.score - b.score);
-    beam = expanded.slice(0, AI_LOOKAHEAD_BEAM_WIDTH);
+    beam = expanded.length > AI_LOOKAHEAD_BEAM_WIDTH ? expanded.slice(0, AI_LOOKAHEAD_BEAM_WIDTH) : expanded;
   }
 
-  return Math.min(...beam.map(row => (
-    row.score + row.discount * terminalMobilityPenalty(state, fighter, opponent, row.snake, row.dir, target, row.foodKeys, perceivedOpponent, opponentThreat, distanceToTarget)
-  )));
+  let best = Infinity;
+  for (let b = 0; b < beam.length; b += 1) {
+    const row = beam[b];
+    const total = row.score + row.discount * terminalMobilityPenalty(state, fighter, opponent, row.snake, row.dir, target, row.foodKeys, perceivedOpponent, opponentThreat, distanceToTarget);
+    if (total < best) best = total;
+  }
+  return best;
 }
 
 function directionToward(state, fighter, opponent, target) {
@@ -1198,21 +1250,40 @@ function directionToward(state, fighter, opponent, target) {
 }
 
 function reachableSpaceUncached(state, start, occupied, maxCells = 10) {
-  if (occupied.has(keyOf(start))) return 0;
-  const startIndex = state.cellIndexByKey?.get(keyOf(start));
+  const startKey = keyOf(start);
+  if (occupied.has(startKey)) return 0;
+  const startIndex = state.cellIndexByKey?.get(startKey);
   if (Number.isInteger(startIndex) && state.neighbors?.[startIndex]) {
-    const seen = new Set([startIndex]);
-    const queue = [startIndex];
-    for (let index = 0; index < queue.length && seen.size < maxCells; index += 1) {
-      state.neighbors[queue[index]].forEach(nextIndex => {
-        if (!Number.isInteger(nextIndex) || seen.has(nextIndex) || occupied.has(keyOf(state.cells[nextIndex]))) return;
-        seen.add(nextIndex);
-        queue.push(nextIndex);
-      });
+    const bits = occupiedBitsetFor(state, occupied);
+    if (bits) {
+      const visited = state._bfsVisitedEpoch;
+      const queue = state._bfsQueue;
+      let epoch = (state._bfsEpoch + 1) >>> 0;
+      if (epoch === 0) {
+        visited.fill(0);
+        epoch = 1;
+      }
+      state._bfsEpoch = epoch;
+      visited[startIndex] = epoch;
+      queue[0] = startIndex;
+      let head = 0;
+      let tail = 1;
+      while (head < tail && tail < maxCells) {
+        const neighbors = state.neighbors[queue[head]];
+        head += 1;
+        for (let i = 0; i < neighbors.length; i += 1) {
+          const nextIndex = neighbors[i];
+          if (!Number.isInteger(nextIndex) || visited[nextIndex] === epoch) continue;
+          if ((bits[nextIndex >>> 5] & (1 << (nextIndex & 31))) !== 0) continue;
+          visited[nextIndex] = epoch;
+          queue[tail] = nextIndex;
+          tail += 1;
+        }
+      }
+      return tail;
     }
-    return seen.size;
   }
-  const seen = new Set([keyOf(start)]);
+  const seen = new Set([startKey]);
   const queue = [start];
   for (let index = 0; index < queue.length && seen.size < maxCells; index += 1) {
     const cell = queue[index];

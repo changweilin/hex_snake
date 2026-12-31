@@ -1,3 +1,33 @@
+import {
+  createRichTextFormatter,
+  foodNameWithColor,
+  foodTermMarkup,
+  formatRuleNumber,
+  formatRulePercent,
+  formatRuleSeconds,
+  formatTime,
+  keywordMarkup,
+} from "./ui/text-format.js";
+import {
+  createLogoTransitionController,
+  logoTransitionClassNames,
+} from "./ui/logo-transition.js";
+import {
+  createCombatHudController,
+  resultLineForCharacter,
+  statusCalloutText,
+} from "./ui/combat-hud.js";
+import {
+  createPortraitsController,
+  normalizeNetworkIntroState,
+} from "./ui/portraits.js";
+import {
+  createResultShareController,
+  resultShareText,
+} from "./ui/result-share.js";
+import { createRulesModalController } from "./ui/rules-modal.js";
+import { createTutorialController } from "./ui/tutorial.js";
+
 let minGridSize = 6;
 const UiRuntime = HexSnakeRuntime;
 const UiRootState = HexSnakeState;
@@ -344,121 +374,15 @@ const foodLabels = {
   black: "迷幻菇",
 };
 
-function foodNameWithColor(type) {
-  return type?.colorName
-    ? `${type.name}（${type.colorName}）`
-    : type?.name || "";
-}
-
-function compactFoodTerms(text = "") {
-  return text
-    .replace(/蟠桃(?!\()/g, dualFoodName)
-    .replace(/蛋白質/g, "蛋白")
-    .replace(/纖維素/g, "纖維");
-}
-
-function escapeRegExp(text) {
-  return String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function foodTermMarkup(typeId, label) {
-  return `<strong class="inline-food-term is-${typeId}">${label}</strong>`;
-}
-
-function keywordMarkup(label) {
-  return `<strong class="inline-keyword">${label}</strong>`;
-}
-
-const inlineFoodTerms = [
-  ["dual", dualFoodName],
-  ["black", foodNameWithColor(blackFoodType)],
-  ["black", blackFoodType.name],
-  ...foodTypes.flatMap((type) => [
-    [type.id, foodNameWithColor(type)],
-    [type.id, type.name],
-  ]),
-].sort((a, b) => b[1].length - a[1].length);
-
-const inlineKeywordTerms = [
-  "HP 歸零",
-  "虛擬搖桿區",
-  "資源圖表",
-  "食物庫存",
-  "能量與炸彈",
-  "角色大招",
-  "實戰重點",
-  "食補效果",
-  "按鍵自訂",
-  "開局設定",
-  "六方向鍵",
-  "鍵盤Q",
-  "鍵盤R",
-  "短按",
-  "長按",
-  "拖曳",
-  "庫存",
-  "能量",
-  "炸彈",
-  "暈眩",
-  "小招",
-  "大招",
-  "落敗",
-].sort((a, b) => b.length - a.length);
-
-const inlineTermPattern = new RegExp(
-  [...inlineFoodTerms.map(([, label]) => label), ...inlineKeywordTerms]
-    .map(escapeRegExp)
-    .join("|"),
-  "g",
-);
-const inlineFoodTermByLabel = new Map(
-  inlineFoodTerms.map(([id, label]) => [label, id]),
-);
-const inlineKeywordSet = new Set(inlineKeywordTerms);
-
-function formatInlineText(text = "") {
-  if (!text) return "";
-  return compactFoodTerms(text).replace(inlineTermPattern, (match) => {
-    const foodId = inlineFoodTermByLabel.get(match);
-    if (foodId) return foodTermMarkup(foodId, match);
-    if (inlineKeywordSet.has(match)) return keywordMarkup(match);
-    return match;
-  });
-}
-
-function formatRichText(markup = "") {
-  const parts = compactFoodTerms(markup).split(/(<[^>]+>)/g);
-  let emphasizedDepth = 0;
-  return parts
-    .map((part) => {
-      if (!part) return "";
-      if (part.startsWith("<")) {
-        const tag = part.match(/^<\/?\s*([a-z0-9-]+)/i)?.[1]?.toLowerCase();
-        const isClosing = /^<\//.test(part);
-        if (tag === "strong" || tag === "b") {
-          emphasizedDepth += isClosing ? -1 : 1;
-          emphasizedDepth = Math.max(0, emphasizedDepth);
-        }
-        return part;
-      }
-      return emphasizedDepth > 0 ? part : formatInlineText(part);
-    })
-    .join("");
-}
-
-function formatRuleNumber(value, fractionDigits = 1) {
-  if (!Number.isFinite(value)) return "0";
-  const rounded = Number(value.toFixed(fractionDigits));
-  return Number.isInteger(rounded) ? String(rounded) : String(rounded);
-}
-
-function formatRulePercent(value) {
-  return `${Math.round(value * 100)}%`;
-}
-
-function formatRuleSeconds(ms) {
-  return `${formatRuleNumber(ms / 1000)} 秒`;
-}
+const {
+  compactFoodTerms,
+  formatInlineText,
+  formatRichText,
+} = createRichTextFormatter({
+  foodTypes,
+  blackFoodType,
+  dualFoodName,
+});
 
 function stockWith(typeId, amount = maxFoodStock) {
   return Object.fromEntries(
@@ -1750,8 +1674,6 @@ Object.defineProperties(UiGameState, {
 });
 
 let introDetailsOpen = false;
-let tutorialStepIndex = 0;
-const tutorialSeenKey = "hexSnakeTutorialSeen";
 const perfStatsKey = "hexSnakePerfStats";
 let perfStatsVisible = UiStorage.get(perfStatsKey) === "1";
 let tutorialSwipeStartX = null;
@@ -1789,9 +1711,6 @@ let portraitVariantMode = portraitVariantModes.includes(storedPortraitVariant)
     ? "human"
     : defaultPortraitVariantMode;
 let restartUnlockAt = 0;
-let logoTransitionTimer = null;
-let logoCountdownTimer = null;
-let logoTransitionSerial = 0;
 let startLogoCountdownPending = false;
 
 Object.defineProperties(UiGameState, {
@@ -2147,203 +2066,20 @@ function formatIntroMotto(motto, options = {}) {
     .join("");
 }
 
-function logoTransitionClassNames() {
-  return ["logo-transition", "logo-transition-in", "logo-transition-out"];
-}
-
-function clearLogoTransitionTimers() {
-  if (logoTransitionTimer) {
-    clearTimeout(logoTransitionTimer);
-    logoTransitionTimer = null;
-  }
-  if (logoCountdownTimer) {
-    clearInterval(logoCountdownTimer);
-    logoCountdownTimer = null;
-  }
-}
-
-function clearLogoTransition() {
-  clearLogoTransitionTimers();
-  UiDom.overlay.classList.remove(...logoTransitionClassNames());
-  if (UiDom.winnerPortrait.querySelector("[data-logo-transition]")) {
-    UiDom.winnerPortrait.hidden = true;
-    UiDom.winnerPortrait.innerHTML = "";
-  }
-}
-
-function isLogoTransitionActive() {
-  return (
-    UiDom.overlay.classList.contains("logo-transition") ||
-    Boolean(logoTransitionTimer)
-  );
-}
-
-function logoTransitionDirection() {
-  const node = UiDom.winnerPortrait.querySelector("[data-logo-transition]");
-  return node ? node.getAttribute("data-logo-transition") : null;
-}
-
-function logoPoint(radius, degrees) {
-  const radians = ((degrees - 90) * Math.PI) / 180;
-  return {
-    x: 50 + Math.cos(radians) * radius,
-    y: 50 + Math.sin(radians) * radius,
-  };
-}
-
-function logoSectorPath(innerRadius, outerRadius, startDegrees, endDegrees) {
-  const outerStart = logoPoint(outerRadius, startDegrees);
-  const outerEnd = logoPoint(outerRadius, endDegrees);
-  const innerEnd = logoPoint(innerRadius, endDegrees);
-  const innerStart = logoPoint(innerRadius, startDegrees);
-  const largeArc = endDegrees - startDegrees > 180 ? 1 : 0;
-  if (innerRadius <= 0) {
-    return [
-      `M 50 50`,
-      `L ${outerStart.x.toFixed(3)} ${outerStart.y.toFixed(3)}`,
-      `A ${outerRadius} ${outerRadius} 0 ${largeArc} 1 ${outerEnd.x.toFixed(3)} ${outerEnd.y.toFixed(3)}`,
-      "Z",
-    ].join(" ");
-  }
-  return [
-    `M ${outerStart.x.toFixed(3)} ${outerStart.y.toFixed(3)}`,
-    `A ${outerRadius} ${outerRadius} 0 ${largeArc} 1 ${outerEnd.x.toFixed(3)} ${outerEnd.y.toFixed(3)}`,
-    `L ${innerEnd.x.toFixed(3)} ${innerEnd.y.toFixed(3)}`,
-    `A ${innerRadius} ${innerRadius} 0 ${largeArc} 0 ${innerStart.x.toFixed(3)} ${innerStart.y.toFixed(3)}`,
-    "Z",
-  ].join(" ");
-}
-
-function logoSpiralMarkup(direction = "out") {
-  const rings = 4;
-  const segments = 14;
-  const total = rings * segments;
-  const maxDelay = Math.max(
-    0,
-    logoTransitionDurationMs - logoTransitionPieceMs,
-  );
-  const serial = (logoTransitionSerial += 1);
-  const defs = [];
-  const pieces = [];
-  for (let ring = 0; ring < rings; ring += 1) {
-    const innerRadius = ring === 0 ? 0 : 7 + ring * 11;
-    const outerRadius = ring === rings - 1 ? 49 : 7 + (ring + 1) * 11;
-    for (let segment = 0; segment < segments; segment += 1) {
-      const start = (segment * 360) / segments - 1.2;
-      const end = ((segment + 1) * 360) / segments + 1.2;
-      const id = `logoSpiral${serial}-${ring}-${segment}`;
-      const outerFirstOrder =
-        (rings - 1 - ring) * segments +
-        ((segment + (rings - ring) * 2) % segments);
-      const order =
-        direction === "in" ? total - 1 - outerFirstOrder : outerFirstOrder;
-      const delay =
-        total <= 1 ? 0 : Math.round((order * maxDelay) / (total - 1));
-      defs.push(
-        `<clipPath id="${id}" clipPathUnits="userSpaceOnUse"><path d="${logoSectorPath(innerRadius, outerRadius, start, end)}"></path></clipPath>`,
-      );
-      pieces.push(
-        `<image class="logo-spiral-piece" href="${brandLogoPath}" x="0" y="0" width="100" height="100" preserveAspectRatio="xMidYMid meet" clip-path="url(#${id})" style="--logo-delay:${delay}ms;"></image>`,
-      );
-    }
-  }
-  return `
-        <svg class="logo-spiral-logo" viewBox="0 0 100 100" role="img" aria-label="Hex Snake LOGO">
-          <defs>${defs.join("")}</defs>
-          ${pieces.join("")}
-        </svg>
-      `;
-}
-
-function escapeLogoTransitionMessage(value) {
-  return String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
-
-function logoTransitionMessageMarkup(message = "") {
-  const text = String(message || "").trim();
-  if (!text) return "";
-  const chars = [...text];
-  if (!chars.length) return "";
-  const delayStep =
-    chars.length <= 1
-      ? 0
-      : Math.max(
-          1,
-          Math.floor(
-            (logoTransitionMessageDurationMs - 1) / (chars.length - 1),
-          ),
-        );
-  return `<div class="logo-transition-message" data-logo-message>${chars
-    .map((char, index) => {
-      const displayChar =
-        char === " " ? "\u00A0" : escapeLogoTransitionMessage(char);
-      const delay = Math.round(index * delayStep);
-      return `<span class="logo-transition-message-char" style="--logo-message-delay:${delay}ms">${displayChar}</span>`;
-    })
-    .join("")}</div>`;
-}
-
-function showLogoTransition(direction = "out", options = {}) {
-  clearLogoTransitionTimers();
-  const safeDirection = direction === "in" ? "in" : "out";
-  UiDom.overlay.classList.remove(
-    "intro-details",
-    "tutorial-open",
-    ...logoTransitionClassNames(),
-  );
-  UiDom.overlay.classList.add(
-    "show",
-    "is-session-modal",
-    "logo-transition",
-    `logo-transition-${safeDirection}`,
-  );
-  UiDom.overlayTitle.hidden = true;
-  UiDom.overlayText.hidden = true;
-  UiDom.startButton.hidden = true;
-  UiDom.computerBattleButton.hidden = true;
-  UiDom.replayArchiveButton.hidden = true;
-  UiDom.introCloseButton.hidden = true;
-  UiDom.winnerPortrait.hidden = false;
-  UiDom.winnerPortrait.innerHTML = `
-        <div class="logo-transition-card" data-logo-transition="${safeDirection}" aria-live="polite">
-          <div class="logo-spiral-shell" aria-hidden="true">
-            ${logoSpiralMarkup(safeDirection)}
-          </div>
-          <div class="logo-transition-aux">
-            ${options.countdown ? `<div class="logo-countdown" data-logo-countdown>3</div>` : ""}
-            ${logoTransitionMessageMarkup(options.message || "")}
-            ${safeDirection === "in" ? `<button class="secondary logo-transition-skip" type="button" data-logo-skip>\u8df3\u904e</button>` : ""}
-          </div>
-        </div>
-      `;
-}
-
-function playStartLogoCountdown() {
-  if (isLogoTransitionActive()) return Promise.resolve(false);
-  showLogoTransition("out", { countdown: true });
-  const countdownEl = UiDom.winnerPortrait.querySelector("[data-logo-countdown]");
-  const startedAt = performance.now();
-  logoCountdownTimer = setInterval(() => {
-    const remaining = Math.max(
-      1,
-      Math.ceil(
-        (logoTransitionDurationMs - (performance.now() - startedAt)) / 1000,
-      ),
-    );
-    if (countdownEl) countdownEl.textContent = String(remaining);
-  }, 120);
-  return new Promise((resolve) => {
-    logoTransitionTimer = setTimeout(() => {
-      clearLogoTransition();
-      resolve(true);
-    }, logoTransitionDurationMs);
-  });
-}
+const {
+  clearLogoTransitionTimers,
+  clearLogoTransition,
+  isLogoTransitionActive,
+  logoTransitionDirection,
+  showLogoTransition,
+  playStartLogoCountdown,
+} = createLogoTransitionController({
+  uiDom: UiDom,
+  brandLogoPath,
+  logoTransitionDurationMs,
+  logoTransitionMessageDurationMs,
+  logoTransitionPieceMs,
+});
 
 function foodIconMarkup(typeOrId, extraClass = "") {
   const type =
@@ -2358,1373 +2094,202 @@ function foodIconGroupMarkup(typeIds, label) {
   return `<span class="food-icon-group" aria-label="${label}">${icons}</span>`;
 }
 
-let tutorialSlides = [];
+const {
+  weightedFoodIconMarkup,
+  characterFoodLabelForRules,
+  buildRulesContent,
+  openRulesModal,
+  closeRulesModal,
+} = createRulesModalController({
+  rulesDom: UiDom,
+  uiGame: UiGame,
+  uiRegistry: UiRegistry,
+  foodTypes,
+  foodTypeById,
+  foodLabels,
+  blackFoodType,
+  dualFoodName,
+  brandLogoPath,
+  formatRichText,
+  foodIconGroupMarkup,
+  moveGuideFor,
+  characterStyle,
+  getCharacters: () => characters,
+  getDefaultSettings: () => defaultSettings,
+  getPortraitVariantMode: () => portraitVariantMode,
+});
 
-function buildTutorialSlides() {
-  const directionKeyText = keybinds.directions.map(UiControls.keyLabel).join("/");
-  const smallKey = UiControls.keyLabel(keybinds.smallAttack);
-  const bigKey = UiControls.keyLabel(keybinds.bigAttack);
-  const bigFoodCost = attackFoodCost("big");
-  return [
-    {
-      title: "六角移動",
-      visual: "move",
-      tag: "移動 + 虛擬搖桿區",
-      lead: `目標是在 ${formatTime(maxMatchMs)} 內施展招式，把敵方 <strong>HP 歸零</strong>。`,
-      sections: [
-        {
-          title: "移動方式",
-          text: `用<strong>虛擬搖桿區</strong>或 <strong>${directionKeyText}</strong> 選六角方向；蒐集食物，逐步累積出招資源。`,
-        },
-        {
-          title: "進食策略",
-          text: `食物以簡稱搭配棋盤顏色標示；先看資源圖表判斷缺哪種庫存、能量或炸彈。HP 上限為（蛇長 + 1）× ${hpPerSnakeUnit}；吃到食物會增加 1 段蛇身並回復 ${foodHealAmount()} 點 HP；${dualFoodName}會補棋盤上顯示的兩種庫存。食物庫存與炸彈決定能不能放招式；兩邊都要顧。`,
-        },
-        {
-          title: "控制效果",
-          text: `攻擊命中身體時有 ${formatRulePercent(bodyHitStunChance)} 基礎機率暈眩，命中頭部時有 ${formatRulePercent(headHitStunChance)} 基礎機率暈眩，碳水（藍色）庫存會提高暈眩率；暈眩與麻痺會讓對手短時間無法順利走位，並中斷尚未命中的招式。`,
-        },
-        {
-          title: "撞擊懲罰",
-          text: `撞到另一方會停止 ${formatRuleSeconds(collisionStunMs)}，再減速 ${formatRuleSeconds(collisionSlowMs)}；撞到自己懲罰加倍，累積停止時間超過 ${formatRuleSeconds(maxCollisionParalysisMs)} 會落敗。`,
-        },
-      ],
-    },
-    {
-      title: "資源總覽",
-      visual: "resources",
-      hideCopy: true,
-      tag: "資源圖表 + 食物效果",
-      lead: "四種自然食物與特殊食物的效果列在這裡；庫存上限已併在食物效果區塊最後面。",
-      points: [
-        "蛋白拉大爆炸半徑、脂肪增加傷害、纖維提高移動並縮短冷卻、碳水加快施展並提高暈眩。",
-        `能量滿 ${attackNeedTotal} 點轉成炸彈，炸彈最多 ${maxAmmo} 枚，是招式的主要消耗。`,
-      ],
-    },
-    {
-      title: "招式操作",
-      visual: "small",
-      tag: "技能按鍵區",
-      lead: "小招適合快速出手，大招適合抓準時機收尾。",
-      sections: [
-        {
-          title: "小招操作",
-          text: `按<strong>${smallKey}</strong> 或<strong>小招</strong>按鈕施放；短按棋盤也可施展小招。`,
-          cost: `成本：目前最高的食物庫存 ${smallAttackFoodCost} 點，並消耗 ${smallAttackBombCost} 枚炸彈。`,
-        },
-        {
-          title: "大招操作",
-          text: `按<strong>${bigKey}</strong> 或<strong>大招</strong>按鈕施放；長按或拖曳棋盤也可施展大招。`,
-          cost: `成本：${bigAttackBombCost} 枚炸彈，且蛋白、脂肪、纖維、碳水四種庫存各 ${bigFoodCost} 點。`,
-        },
-        {
-          title: "瞄準細節",
-          text: "<strong>X</strong> 控制小招目標，<strong>Y</strong> 控制大招目標，可在敵方頭部、敵方中心、離敵方最近的食物之間循環；方向型大招會改為切換施放方向，或朝拖曳方向施展。",
-        },
-      ],
-    },
-  ];
-}
+const {
+  buildTutorialSlides,
+  refreshTutorialSlides,
+  renderTutorialSlide,
+  showTutorial,
+  finishTutorial,
+  shouldShowTutorial,
+  isTutorialOpen,
+  moveTutorial,
+} = createTutorialController({
+  uiDom: UiDom,
+  uiControls: UiControls,
+  uiGame: UiGame,
+  uiRender: UiRender,
+  uiStorage: UiStorage,
+  uiGameState: UiGameState,
+  rulesModal: UiDom.rulesModal,
+  foodTypes,
+  blackFoodType,
+  dualFoodName,
+  formatRichText,
+  foodIconGroupMarkup,
+  foodEffectDescription,
+  getBalanceValues: () => ({
+    maxMatchMs,
+    hpPerSnakeUnit,
+    bodyHitStunChance,
+    headHitStunChance,
+    collisionStunMs,
+    collisionSlowMs,
+    maxCollisionParalysisMs,
+    attackNeedTotal,
+    maxAmmo,
+    smallAttackFoodCost,
+    smallAttackBombCost,
+    bigAttackBombCost,
+    blastDurationMs,
+    dualColorStockGain,
+    foodEnergy,
+    singleColorStockGain,
+    maxFoodStock,
+  }),
+  getKeybinds: () => keybinds,
+  getDefaultSettings: () => defaultSettings,
+  getInitialStock: () => initialStock,
+  attackFoodCost,
+  foodHealAmount,
+  blastRadius,
+  closeRulesModal,
+  setCharacterStageOverlayMode: (active) => setCharacterStageOverlayMode(active),
+  renderIntroPortraits: (showDetails) => renderIntroPortraits(showDetails),
+});
 
-function refreshTutorialSlides() {
-  tutorialSlides = buildTutorialSlides();
-  tutorialStepIndex = Math.max(
-    0,
-    Math.min(tutorialSlides.length - 1, tutorialStepIndex),
-  );
-}
+const {
+  updateMatchHistorySharePanel,
+  setResultShareStatus,
+  updateResultSharePanel,
+  setLastResultShareData,
+} = createResultShareController({
+  uiDom: UiDom,
+  uiReplay: UiReplay,
+  getLastResultShareData: () => lastResultShareData,
+  setLastResultShareDataValue: (value) => {
+    lastResultShareData = value;
+  },
+  getResultShareInProgress: () => resultShareInProgress,
+  isGameOver: () => gameOver,
+});
 
-refreshTutorialSlides();
-let tutorialMoveCue = null;
-
-function tutorialCaptureCrop(type) {
-  const width = UiDom.canvas.width || 1;
-  const height = UiDom.canvas.height || 1;
-  const shortSide = Math.min(width, height);
-  if (type === "move") {
-    return {
-      x: Math.max(0, width * 0.5 - shortSide * 0.34),
-      y: Math.max(0, height * 0.5 - shortSide * 0.34),
-      w: Math.min(width, shortSide * 0.68),
-      h: Math.min(height, shortSide * 0.68),
-    };
-  }
-  if (type === "food") {
-    return {
-      x: Math.max(0, width * 0.5 - shortSide * 0.43),
-      y: Math.max(0, height * 0.5 - shortSide * 0.36),
-      w: Math.min(width, shortSide * 0.86),
-      h: Math.min(height, shortSide * 0.62),
-    };
-  }
-  return {
-    x: Math.max(0, width * 0.5 - shortSide * 0.38),
-    y: Math.max(0, height * 0.5 - shortSide * 0.38),
-    w: Math.min(width, shortSide * 0.76),
-    h: Math.min(height, shortSide * 0.76),
-  };
-}
-
-function tutorialCropPoint(cell, type) {
-  const crop = tutorialCaptureCrop(type);
-  const point = UiGame.axialToPixel(cell);
-  const rect = UiDom.playArea.getBoundingClientRect();
-  const scaleX = rect.width ? UiDom.canvas.width / rect.width : 1;
-  const scaleY = rect.height ? UiDom.canvas.height / rect.height : 1;
-  const canvasPoint = {
-    x: point.x * scaleX,
-    y: point.y * scaleY,
-  };
-  return {
-    x: ((canvasPoint.x - crop.x) / crop.w) * 100,
-    y: ((canvasPoint.y - crop.y) / crop.h) * 100,
-  };
-}
-
-function tutorialPathPoints(type, fromCell, toCell) {
-  const from = tutorialCropPoint(fromCell, type);
-  const to = tutorialCropPoint(toCell, type);
-  return { from, to };
-}
-
-function tutorialMoveArrowMarkup(cue) {
-  const { from, to } = tutorialPathPoints("move", cue.head, cue.food);
-  const start = {
-    x: from.x + (to.x - from.x) * 0.42,
-    y: from.y + (to.y - from.y) * 0.42,
-  };
-  const end = {
-    x: from.x + (to.x - from.x) * 0.88,
-    y: from.y + (to.y - from.y) * 0.88,
-  };
-  return `
-        <svg class="tutorial-path-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          <defs>
-            <marker id="tutorialMoveArrowHead" markerWidth="7" markerHeight="7" refX="6.2" refY="3.5" orient="auto" markerUnits="strokeWidth">
-              <path d="M0,0 L7,3.5 L0,7 Z"></path>
-            </marker>
-          </defs>
-          <line x1="${start.x.toFixed(1)}" y1="${start.y.toFixed(1)}" x2="${end.x.toFixed(1)}" y2="${end.y.toFixed(1)}"></line>
-        </svg>
-      `;
-}
-
-function tutorialMoveFoodCell() {
-  const head = snake?.[0] || { q: 0, r: 0 };
-  return UiGame.nextWrappedCell(UiGame.nextWrappedCell(head, 1), 1);
-}
-
-function tutorialCaptureUrl(type) {
-  if (!UiDom.canvas.width || !UiDom.canvas.height) return "";
-  const now = performance.now();
-  const originalBlasts = blasts;
-  const originalFoods = foods;
-  const originalComputerSnake = computerSnake;
-  const originalLastVisibleComputerSnake = lastVisibleComputerSnake;
-  const originalComputerDir = computerDir;
-  const originalPlayerSnake = snake;
-  const originalLastVisiblePlayerSnake = lastVisiblePlayerSnake;
-  const originalDir = dir;
-  try {
-    if (type === "move" && snake?.[0]) {
-      dir = 1;
-      snake = UiGame.createStartingSnake(
-        { q: 0, r: 0 },
-        dir,
-        Math.max(3, defaultSettings.initialLength),
-      );
-      lastVisiblePlayerSnake = snake.map((segment) => ({ ...segment }));
-      computerSnake = [];
-      lastVisibleComputerSnake = [];
-      blasts = [];
-      const targetFood = tutorialMoveFoodCell();
-      tutorialMoveCue = { head: { ...snake[0] }, food: { ...targetFood } };
-      foods = [{ q: targetFood.q, r: targetFood.r, types: ["fiber"] }];
-    } else {
-      tutorialMoveCue = null;
-    }
-    if (type === "small" && computerSnake?.[0]) {
-      const hitHead = { q: 0, r: 0 };
-      computerDir = 2;
-      computerSnake = UiGame.createStartingSnake(
-        hitHead,
-        computerDir,
-        Math.max(4, defaultSettings.initialLength + 1),
-      );
-      lastVisibleComputerSnake = computerSnake.map((segment) => ({
-        ...segment,
-      }));
-      snake = UiGame.createStartingSnake(
-        { q: -2, r: 1 },
-        1,
-        Math.max(3, defaultSettings.initialLength),
-      );
-      lastVisiblePlayerSnake = snake.map((segment) => ({ ...segment }));
-      foods = [];
-      blasts = [
-        ...blasts,
-        {
-          kind: "circle",
-          target: { q: computerSnake[0].q, r: computerSnake[0].r },
-          owner: "player",
-          radius: Math.max(3.1, blastRadius(playerStock || initialStock) + 1.1),
-          visualType: UiGame.attackVisualType("player", "small"),
-          startedAt: now - blastDurationMs * 0.02,
-          endAt: now + blastDurationMs * 0.98,
-        },
-      ];
-    }
-    UiRender.draw();
-    const crop = tutorialCaptureCrop(type);
-    const out = document.createElement("canvas");
-    const targetWidth = Math.max(1, Math.round(crop.w));
-    const targetHeight = Math.max(1, Math.round(crop.h));
-    out.width = targetWidth;
-    out.height = targetHeight;
-    const outCtx = out.getContext("2d");
-    outCtx.imageSmoothingEnabled = true;
-    outCtx.imageSmoothingQuality = "high";
-    outCtx.fillStyle = "#111720";
-    outCtx.fillRect(0, 0, targetWidth, targetHeight);
-    outCtx.drawImage(
-      UiDom.canvas,
-      crop.x,
-      crop.y,
-      crop.w,
-      crop.h,
-      0,
-      0,
-      targetWidth,
-      targetHeight,
-    );
-    if (type === "small") {
-      const hitPoint = UiGame.axialToPixel({ q: 0, r: 0 });
-      const x = hitPoint.x - crop.x;
-      const y = hitPoint.y - crop.y;
-      const radiusPx = cellSize * 3.35;
-      outCtx.save();
-      outCtx.globalCompositeOperation = "screen";
-      const gradient = outCtx.createRadialGradient(
-        x,
-        y,
-        cellSize * 0.35,
-        x,
-        y,
-        radiusPx,
-      );
-      gradient.addColorStop(0, "rgba(255,255,255,0.95)");
-      gradient.addColorStop(0.24, "rgba(251,191,36,0.82)");
-      gradient.addColorStop(0.58, "rgba(249,115,22,0.44)");
-      gradient.addColorStop(1, "rgba(249,115,22,0)");
-      outCtx.fillStyle = gradient;
-      outCtx.beginPath();
-      outCtx.arc(x, y, radiusPx, 0, Math.PI * 2);
-      outCtx.fill();
-      outCtx.globalCompositeOperation = "source-over";
-      outCtx.strokeStyle = "rgba(255,255,255,0.9)";
-      outCtx.lineWidth = Math.max(3, cellSize * 0.08);
-      [0.54, 0.78, 1].forEach((scale) => {
-        outCtx.beginPath();
-        outCtx.arc(x, y, radiusPx * scale, 0, Math.PI * 2);
-        outCtx.stroke();
-      });
-      outCtx.strokeStyle = "rgba(251,191,36,0.95)";
-      outCtx.lineWidth = Math.max(2, cellSize * 0.06);
-      for (let i = 0; i < 12; i += 1) {
-        const angle = (i * Math.PI * 2) / 12;
-        outCtx.beginPath();
-        outCtx.moveTo(
-          x + Math.cos(angle) * radiusPx * 0.35,
-          y + Math.sin(angle) * radiusPx * 0.35,
-        );
-        outCtx.lineTo(
-          x + Math.cos(angle) * radiusPx * 1.12,
-          y + Math.sin(angle) * radiusPx * 1.12,
-        );
-        outCtx.stroke();
-      }
-      outCtx.restore();
-    }
-    return out.toDataURL("image/png");
-  } catch (error) {
-    console.warn(`Tutorial capture failed: ${error.message}`);
-    return "";
-  } finally {
-    blasts = originalBlasts;
-    foods = originalFoods;
-    computerSnake = originalComputerSnake;
-    lastVisibleComputerSnake = originalLastVisibleComputerSnake;
-    computerDir = originalComputerDir;
-    snake = originalPlayerSnake;
-    lastVisiblePlayerSnake = originalLastVisiblePlayerSnake;
-    dir = originalDir;
-  }
-}
-
-function tutorialAnnotations(type) {
-  return "";
-}
-
-function tutorialBoardDiagramMarkup(type) {
-  if (type === "move") {
-    return `
-          <div class="tutorial-board-diagram is-move-demo" aria-label="蛇頭往食物移動示意">
-            <span class="tutorial-demo-hex is-body" style="--col:2;--row:2;"></span>
-            <span class="tutorial-demo-hex is-body" style="--col:2;--row:3;"></span>
-            <span class="tutorial-demo-hex is-head" style="--col:3;--row:2;">蛇頭</span>
-            <span class="tutorial-demo-hex is-food" style="--col:5;--row:1;">食物</span>
-            <span class="tutorial-demo-arrow" aria-hidden="true"></span>
-          </div>
-        `;
-  }
-  return `
-        <div class="tutorial-board-diagram is-small-demo" aria-label="小招命中目標示意">
-          <span class="tutorial-demo-hex is-player" style="--col:2;--row:3;">我方</span>
-          <span class="tutorial-demo-hex is-enemy" style="--col:5;--row:2;">目標</span>
-          <span class="tutorial-demo-hex is-enemy-body" style="--col:5;--row:3;"></span>
-          <span class="tutorial-demo-blast" aria-hidden="true"></span>
-        </div>
-      `;
-}
-
-function sanitizedTutorialClone(selector) {
-  const source = document.querySelector(selector);
-  if (!source) return "";
-  const clone = source.cloneNode(true);
-  clone.querySelectorAll("[id]").forEach((node) => node.removeAttribute("id"));
-  clone.removeAttribute("id");
-  clone.querySelectorAll("button, input, select, textarea").forEach((node) => {
-    node.setAttribute("tabindex", "-1");
-    node.setAttribute("aria-hidden", "true");
-  });
-  return clone.outerHTML;
-}
-
-function tutorialSnapshotMarkup(type) {
-  if (type === "move") {
-    return `
-          <div class="tutorial-ui-snapshot is-joystick" aria-label="虛擬搖桿區截圖">
-            <div class="tutorial-snapshot-label"><strong>虛擬搖桿區</strong><span>W/E/D/X/Z/A 六方向</span></div>
-            <div class="tutorial-snapshot-frame">${sanitizedTutorialClone("#joyZone")}</div>
-          </div>
-        `;
-  }
-  if (type === "resources") {
-    return `
-          <div class="tutorial-ui-snapshot is-resources" aria-label="資源圖表截圖">
-            <div class="tutorial-snapshot-label"><strong>資源圖表</strong><span>庫存、能量、炸彈</span></div>
-            <div class="tutorial-snapshot-frame">${sanitizedTutorialClone("#resourceBoard")}</div>
-          </div>
-        `;
-  }
-  return `
-        <div class="tutorial-ui-snapshot is-skills" aria-label="技能按鍵區截圖">
-          <div class="tutorial-snapshot-label"><strong>技能按鍵區</strong><span>X / Y 選目標，小招 / 大招施放</span></div>
-          <div class="tutorial-snapshot-frame">${sanitizedTutorialClone(".attack-actions")}</div>
-        </div>
-      `;
-}
-
-function tutorialFoodDetailListMarkup() {
-  const naturalFoodItems = foodTypes
-    .map(
-      (type) => `
-            <li>
-              ${foodIconGroupMarkup(type.id, `自然產出${foodNameWithColor(type)}`)}
-              <span>${foodTermMarkup(type.id, foodNameWithColor(type))}：${formatRichText(foodEffectDescription(type))}</span>
-            </li>
-          `,
-    )
-    .join("");
-  return `
-          <ul class="tutorial-food-detail-list" aria-label="食物效果細節">
-            ${naturalFoodItems}
-            <li>
-              ${foodIconGroupMarkup(
-                foodTypes.map((type) => type.id),
-                dualFoodName,
-              )}
-              <span>${foodTermMarkup("dual", dualFoodName)}：${formatRichText(`補棋盤上顯示的兩種庫存各 ${dualColorStockGain} 點，並獲得 ${foodEnergy} 點能量。`)}</span>
-            </li>
-            <li>
-              ${foodIconGroupMarkup("black", foodNameWithColor(blackFoodType))}
-              <span>${foodTermMarkup("black", foodNameWithColor(blackFoodType))}：${formatRichText(`${foodEffectDescription(blackFoodType)}不會自然產出。`)}</span>
-            </li>
-          </ul>
-        `;
-}
-
-function tutorialResourceGuideMarkup() {
-  return `
-        <div class="tutorial-resource-guide" aria-label="資源說明">
-          <div class="tutorial-resource-guide-panel is-food-detail-panel">
-            <strong>食物效果</strong>
-            ${tutorialFoodDetailListMarkup()}
-            <span class="tutorial-food-stock-limit">${formatRichText(`單一食物補同名庫存 ${singleColorStockGain} 點；每種食物庫存最多 ${maxFoodStock} 點。`)}</span>
-          </div>
-          <div class="tutorial-resource-guide-panel">
-            <strong>能量與炸彈</strong>
-            <span>${formatRichText(`吃食物會累積能量；能量滿 ${attackNeedTotal} 點轉成炸彈，炸彈最多 ${maxAmmo} 枚。能量與炸彈都滿時，施放消耗炸彈的招式會立刻把滿能量轉為 1 枚炸彈。`)}</span>
-          </div>
-        </div>
-      `;
-}
-
-function tutorialVisualMarkup(slide) {
-  if (slide.visual === "resources") {
-    return `
-          <figure class="tutorial-visual is-resource-guide" aria-label="${slide.title}資源說明">
-            ${tutorialSnapshotMarkup(slide.visual)}
-            ${tutorialResourceGuideMarkup()}
-          </figure>
-        `;
-  }
-  const captureUrl = tutorialCaptureUrl(slide.visual);
-  const snapshot = tutorialSnapshotMarkup(slide.visual);
-  const capture = `
-        <div class="tutorial-capture-stage">
-          ${captureUrl ? `<img src="${captureUrl}" alt="">` : ""}
-          ${tutorialAnnotations(slide.visual)}
-        </div>
-      `;
-  return `
-        <figure class="tutorial-visual is-capture is-${slide.visual}" aria-label="${slide.title}高清遊戲畫面裁切">
-          ${slide.visual === "move" ? `${snapshot}${capture}` : `${capture}${snapshot}`}
-        </figure>
-      `;
-}
-
-function renderTutorialSlide() {
-  refreshTutorialSlides();
-  const slide = tutorialSlides[tutorialStepIndex] || tutorialSlides[0];
-  UiDom.winnerPortrait.hidden = false;
-  UiDom.winnerPortrait.innerHTML = `
-        <div class="tutorial-card" role="group" tabindex="0" aria-label="新手教學 ${tutorialStepIndex + 1} / ${tutorialSlides.length}">
-            <div class="tutorial-progress">${tutorialSlides.map((_, index) => `<span class="${index === tutorialStepIndex ? "is-active" : ""}"></span>`).join("")}</div>
-          ${tutorialVisualMarkup(slide)}
-          ${
-            slide.hideCopy
-              ? ""
-              : `<div class="tutorial-copy">
-            <strong class="tutorial-title">${formatRichText(slide.title)}</strong>
-            <p class="tutorial-lead">${formatRichText(slide.lead)}</p>
-            ${
-              slide.sections
-                ? `
-              ${slide.sections
-                .map(
-                  (section) => `
-                <p class="tutorial-line">
-                  <b>${formatRichText(section.title)}</b>
-                  <span>${formatRichText(section.text)}</span>
-                  ${section.cost ? `<small>${formatRichText(section.cost)}</small>` : ""}
-                </p>
-              `,
-                )
-                .join("")}
-            `
-                : `
-              ${slide.points.map((point) => `<p class="tutorial-line"><span>${formatRichText(point)}</span></p>`).join("")}
-              ${slide.note ? `<p class="tutorial-line tutorial-note"><span>${formatRichText(slide.note)}</span></p>` : ""}
-            `
-            }
-          </div>`
-          }
-          <div class="tutorial-actions">
-            <button class="secondary" type="button" data-tutorial-action="skip">Skip</button>
-            <button class="secondary" type="button" data-tutorial-action="prev" ${tutorialStepIndex === 0 ? "disabled" : ""}>上一頁</button>
-            <button type="button" data-tutorial-action="${tutorialStepIndex === tutorialSlides.length - 1 ? "done" : "next"}">${tutorialStepIndex === tutorialSlides.length - 1 ? "完成" : "下一頁"}</button>
-          </div>
-        </div>
-      `;
-  UiDom.winnerPortrait.querySelector(".tutorial-card")?.focus();
-}
-
-function setTutorialChrome() {
-  UiDom.overlay.classList.remove("intro-details");
-  UiDom.overlay.classList.remove("is-session-modal");
-  UiDom.overlay.classList.add("tutorial-open");
-  UiDom.overlayTitle.hidden = true;
-  UiDom.overlayText.hidden = true;
-  UiDom.startButton.hidden = true;
-  UiDom.computerBattleButton.hidden = true;
-  UiDom.replayArchiveButton.hidden = true;
-  UiDom.introCloseButton.hidden = true;
-}
-
-function showTutorial(startIndex = 0) {
-  if (!rulesModal.hidden) closeRulesModal();
-  refreshTutorialSlides();
-  tutorialStepIndex = Math.max(
-    0,
-    Math.min(tutorialSlides.length - 1, startIndex),
-  );
-  setTutorialChrome();
-  UiDom.overlay.classList.add("show");
-  UiDom.characterStage.hidden = true;
-  setCharacterStageOverlayMode(false);
-  renderTutorialSlide();
-}
-
-function finishTutorial(markSeen = true) {
-  if (markSeen) UiStorage.set(tutorialSeenKey, "1");
-  UiDom.overlay.classList.remove("tutorial-open");
-  renderIntroPortraits(false);
-  UiDom.overlay.classList.add("show");
-}
-
-function shouldShowTutorial() {
-  return UiStorage.get(tutorialSeenKey) !== "1";
-}
-
-function isTutorialOpen() {
-  return (
-    UiDom.overlay.classList.contains("show") &&
-    UiDom.overlay.classList.contains("tutorial-open")
-  );
-}
-
-function moveTutorial(delta) {
-  const nextIndex = Math.max(
-    0,
-    Math.min(tutorialSlides.length - 1, tutorialStepIndex + delta),
-  );
-  if (nextIndex === tutorialStepIndex) return false;
-  tutorialStepIndex = nextIndex;
-  renderTutorialSlide();
-  return true;
-}
-
-function weightedFoodIconMarkup(character) {
-  if (character?.specialFood === "black") {
-    return foodIconGroupMarkup(
-      "black",
-      `加權產出${foodNameWithColor(blackFoodType)}`,
-    );
-  }
-  if (character?.food === "balanced") {
-    return foodIconGroupMarkup(
-      foodTypes.map((type) => type.id),
-      `均衡產出四種食物，並可能補出${dualFoodName}`,
-    );
-  }
-  const type = foodTypeById.get(character?.food);
-  return foodIconGroupMarkup(
-    character?.food,
-    `加權產出${type ? foodNameWithColor(type) : character.foodLabel}`,
-  );
-}
-
-function characterFoodLabelForRules(character) {
-  if (character?.specialFood === "black")
-    return foodNameWithColor(blackFoodType);
-  if (character?.food === "balanced")
-    return `${foodLabels.balanced}／${dualFoodName}`;
-  const type = foodTypeById.get(character?.food);
-  return type
-    ? foodNameWithColor(type)
-    : character?.foodLabel || foodLabels.balanced;
-}
-
-function buildRulesContent() {
-  const characterLegend = characters
-    .map((character) => {
-      const guide = moveGuideFor(character);
-      return `
-          <li style="${characterStyle(character)}">
-            <span class="rules-character-avatar" aria-hidden="true">
-              <img
-                src="${UiRegistry.avatarUrl(character, "sm")}"
-                srcset="${UiRegistry.avatarSrcset(character)}"
-                sizes="58px"
-                alt=""
-                decoding="async"
-                loading="lazy"
-                data-character-id="${character.id}"
-                data-portrait-variant="${portraitVariantMode}"
-              >
-            </span>
-            <span class="rules-character-body">
-              <span class="rules-character-title">
-                <b>${character.name}</b>
-                <span class="rules-character-role">${formatRichText(characterFoodLabelForRules(character))}專精</span>
-              </span>
-              <span class="rule-move-line"><b>角色大招：</b>${formatRichText(guide.big)}</span>
-              <span class="rule-move-line"><b>實戰重點：</b>${formatRichText(guide.tip)}</span>
-              <span class="rule-food-effect"><b>食補效果：</b>${weightedFoodIconMarkup(character)}<span>${formatRichText(character.detail)}</span></span>
-            </span>
-          </li>
-        `;
-    })
-    .join("");
-  rulesContent.innerHTML = `
-        <section class="rules-block rules-tutorial-callout" data-open-tutorial role="button" tabindex="0" aria-label="開啟基礎規則教學">
-          <h3>基礎規則教學</h3>
-          <p>${formatRichText("想先用圖片快速看懂最新的進食策略、移動、資源與招式操作，可以點擊這裡重新開啟教學頁。")}</p>
-        </section>
-        <section class="rules-block">
-          <h3>進階對戰</h3>
-          <ul class="rules-list">
-            <li><b>按鍵自訂</b>：${formatRichText("小招、大招、暫停、投降與六方向鍵都可在開局設定中修改；若方向鍵與 X / Y 目標鍵相同，X / Y 目標鍵會優先作用。")}</li>
-            <li><b>開局設定</b>：${formatRichText(`一般對戰使用預設蛇長 ${defaultSettings.initialLength}、速度 ${defaultSettings.initialSpeed}x；開局前可選擇角色、電腦難度與自動對戰。`)}</li>
-          </ul>
-        </section>
-        <section class="rules-block">
-          <h3>角色大招</h3>
-          <ul class="rules-character-list">
-            ${characterLegend}
-          </ul>
-        </section>
-        <section class="rules-block rules-about-me" aria-labelledby="rulesAboutTitle">
-          <div class="rules-about-heading">
-            <img class="rules-about-logo" src="${brandLogoPath}" alt="" decoding="async" loading="lazy">
-            <div class="rules-about-copy">
-              <h3 id="rulesAboutTitle">About Me</h3>
-              <strong class="rules-about-name">Chang Wei Lin</strong>
-            </div>
-          </div>
-          <p class="rules-about-line">我愛星空至深，無懼黑夜。</p>
-          <blockquote class="rules-about-quote">
-            <p>We have loved the stars too fondly to fear the dark.</p>
-            <cite>— &lt;The Old Astronomer&gt; Sarah Williams</cite>
-          </blockquote>
-          <div class="rules-about-links" aria-label="About Me links">
-            <a class="rules-about-link" href="https://github.com/changweilin" target="_blank" rel="noopener noreferrer" aria-label="Chang Wei Lin GitHub">
-              <span class="rules-about-icon" aria-hidden="true">GH</span>
-              <span>GitHub</span>
-            </a>
-            <a class="rules-about-link" href="https://www.linkedin.com/in/wei-lin-chang-ba38049a/" target="_blank" rel="noopener noreferrer" aria-label="Chang Wei Lin LinkedIn">
-              <span class="rules-about-icon" aria-hidden="true">in</span>
-              <span>LinkedIn</span>
-            </a>
-            <a class="rules-about-link" href="https://changweilin.github.io/demo_link/" target="_blank" rel="noopener noreferrer" aria-label="Chang Wei Lin demo link">
-              <span class="rules-about-icon" aria-hidden="true">D</span>
-              <span>Demo</span>
-            </a>
-          </div>
-        </section>
-      `;
-}
-
-function openRulesModal() {
-  UiGame.setSettingsOpen(false);
-  UiGame.setGmOpen(false);
-  rulesModal.hidden = false;
-  rulesButton.setAttribute("aria-expanded", "true");
-  rulesCloseButton.focus();
-}
-
-function closeRulesModal() {
-  rulesModal.hidden = true;
-  rulesButton.setAttribute("aria-expanded", "false");
-  rulesButton.focus();
-}
-
-function resultShareText(data) {
-  return [data?.text, data?.url].filter(Boolean).join("\n");
-}
-
-function updateMatchHistorySharePanel() {
-  if (!UiDom.matchHistorySharePreview) return;
-  const hasShareData = Boolean(lastResultShareData);
-  UiDom.matchHistoryShareEmpty.hidden = hasShareData;
-  UiDom.matchHistoryShareContent.hidden = !hasShareData;
-  UiDom.matchHistorySharePreview.textContent = hasShareData ? resultShareText(lastResultShareData) : "";
-  UiDom.matchHistoryShareCopyButton.disabled = !hasShareData || resultShareInProgress;
-  UiDom.matchHistorySystemShareButton.disabled = !hasShareData || resultShareInProgress;
-}
-
-function setResultShareStatus(text = "", state = "") {
-  UiDom.shareResultStatus.textContent = text;
-  UiDom.shareResultStatus.hidden = !text;
-  UiDom.resultSharePanel.hidden = !text;
-  if (state) UiDom.shareResultStatus.dataset.state = state;
-  else delete UiDom.shareResultStatus.dataset.state;
-  updateMatchHistorySharePanel();
-}
-
-function updateResultSharePanel() {
-  const replayMode = typeof UiReplay.isPlaybackMode === "function" && UiReplay.isPlaybackMode();
-  const visible = Boolean(lastResultShareData) && gameOver && !replayMode && !UiDom.overlayTitle.hidden;
-  UiDom.replayArchiveButton.hidden = !visible;
-  UiDom.overlayText.classList.toggle("is-copyable-result", visible && !resultShareInProgress);
-  if (visible) {
-    UiDom.overlayText.setAttribute("role", "button");
-    UiDom.overlayText.setAttribute("tabindex", "0");
-    UiDom.overlayText.setAttribute("title", "點擊複製對戰結果");
-    UiDom.overlayText.setAttribute("aria-label", `${UiDom.overlayText.textContent.trim()}。點擊複製對戰結果。`);
-  } else {
-    UiDom.overlayText.classList.remove("is-copyable-result");
-    UiDom.overlayText.removeAttribute("role");
-    UiDom.overlayText.removeAttribute("tabindex");
-    UiDom.overlayText.removeAttribute("title");
-    UiDom.overlayText.removeAttribute("aria-label");
-    setResultShareStatus("");
-  }
-  updateMatchHistorySharePanel();
-}
-
-function setLastResultShareData(data) {
-  lastResultShareData = data || null;
-  if (!lastResultShareData) setResultShareStatus("");
-  updateResultSharePanel();
-}
-
-function setOverlayChromeVisible(visible) {
-  UiDom.overlay.classList.remove(
-    "intro-details",
-    "tutorial-open",
-    "is-session-modal",
-    ...logoTransitionClassNames(),
-  );
-  UiDom.overlayTitle.hidden = !visible;
-  UiDom.overlayText.hidden = !visible;
-  UiDom.startButton.hidden = !visible;
-  UiDom.computerBattleButton.hidden = !visible || (running && !gameOver);
-  UiDom.skillTrainingButton.hidden = !visible || (running && !gameOver);
-  UiDom.replayArchiveButton.hidden = true;
-  UiDom.introCloseButton.hidden = true;
-  updateResultSharePanel();
-}
-
-function setIntroLobbyChrome() {
-  UiDom.overlay.classList.remove(
-    "intro-details",
-    "tutorial-open",
-    ...logoTransitionClassNames(),
-  );
-  UiDom.overlay.classList.add("is-session-modal");
-  UiDom.overlayTitle.hidden = true;
-  UiDom.overlayText.hidden = true;
-  UiDom.startButton.hidden = false;
-  UiDom.computerBattleButton.hidden = false;
-  UiDom.skillTrainingButton.hidden = false;
-  UiDom.replayArchiveButton.hidden = true;
-  UiDom.introCloseButton.hidden = true;
-  UiDom.startButton.textContent = "開始";
-  updateResultSharePanel();
-}
-
-function setIntroDetailsChrome() {
-  UiDom.overlay.classList.add("intro-details");
-  UiDom.overlay.classList.remove(
-    "tutorial-open",
-    "is-session-modal",
-    ...logoTransitionClassNames(),
-  );
-  UiDom.overlayTitle.hidden = true;
-  UiDom.overlayText.hidden = true;
-  UiDom.startButton.hidden = true;
-  UiDom.computerBattleButton.hidden = true;
-  UiDom.skillTrainingButton.hidden = true;
-  UiDom.replayArchiveButton.hidden = true;
-  UiDom.introCloseButton.hidden = false;
-  updateResultSharePanel();
-}
-
-function setCharacterStageOverlayMode(active) {
-  UiDom.characterStage.classList.toggle("is-overlay-visible", Boolean(active));
-}
-
-function buildCharacterStage(options = {}) {
-  UiDom.characterStage.innerHTML = ["player", "computer"]
-    .map((owner) => {
-      const character = options.startLogoCharacters
-        ? UiRegistry.startLogoCharacterFor(owner)
-        : UiRegistry.characterFor(owner);
-      const holdHint = owner === "player" ? ' title="長按施放攻擊"' : "";
-      return `
-          <div class="fighter-card" data-owner="${owner}" style="${characterStyle(character, owner)}">
-            <div class="fighter-module ${owner === "player" ? "is-actionable" : ""}" data-module="${owner}" data-owner-mark="${UiRegistry.ownerMeta(owner).mark}"${holdHint}>
-              <div class="fighter-module-clip">
-                ${fighterPortraitImage(character, "idle")}
-              </div>
-            </div>
-            <div class="attack-callout" data-attack-callout="${owner}" aria-live="polite"></div>
-          </div>
-        `;
-    })
-    .join("");
-}
-
-function showCharacterStage(options = {}) {
-  if (options.rebuild !== false || !UiDom.characterStage.innerHTML) {
-    buildCharacterStage(options);
-  }
-  UiDom.characterStage.hidden = false;
-  setCharacterStageOverlayMode(options.overlay);
-}
-
-function hideCharacterStage() {
-  UiDom.characterStage.hidden = true;
-  setCharacterStageOverlayMode(false);
-}
-
-function renderWinnerPortrait(owner, playerLost = false, computerLost = false) {
-  setOverlayChromeVisible(true);
-  if (!owner && !playerLost && !computerLost) {
-    UiDom.winnerPortrait.hidden = true;
-    UiDom.winnerPortrait.innerHTML = "";
-    UiDom.characterStage.hidden = false;
-    setCharacterStageOverlayMode(false);
-    return;
-  }
-  const playerPose = owner === "player" ? "victory" : "defeat";
-  const computerPose = owner === "computer" ? "victory" : "defeat";
-  const playerCharacter = UiRegistry.characterFor("player");
-  const computerCharacter = UiRegistry.characterFor("computer");
-  const playerResult = owner
-    ? owner === "player"
-      ? "P1 勝利"
-      : "P1 敗北"
-    : "P1 平手";
-  const computerResult = owner
-    ? owner === "computer"
-      ? "P2 勝利"
-      : "P2 敗北"
-    : "P2 平手";
-  UiDom.overlay.classList.add("is-session-modal");
-  UiDom.winnerPortrait.hidden = false;
-  hideCharacterStage();
-  UiDom.winnerPortrait.innerHTML = `
-        <div class="portrait-pair result-pair">
-          <div class="result-entry ${owner === "player" ? "is-winner" : ""} ${playerPose === "defeat" ? "is-defeated" : ""}" data-owner="player" data-result-owner="player" title="選擇 P1 角色" style="${characterStyle(playerCharacter, "player")}">
-            <div class="fighter-portrait result-portrait ${owner === "player" ? "is-winner" : ""} ${playerPose === "defeat" ? "is-defeated" : ""}" data-owner="player" data-owner-mark="${UiRegistry.ownerMeta("player").mark}">
-              <span class="result-badge">${playerResult}</span>
-              ${fighterArt(playerCharacter, playerPose, true)}
-            </div>
-            <span class="result-quote">「${resultLineForCharacter(playerCharacter, playerPose)}」</span>
-          </div>
-          <div class="result-entry ${owner === "computer" ? "is-winner" : ""} ${computerPose === "defeat" ? "is-defeated" : ""}" data-owner="computer" data-result-owner="computer" title="選擇 P2 角色" style="${characterStyle(computerCharacter, "computer")}">
-            <div class="fighter-portrait result-portrait ${owner === "computer" ? "is-winner" : ""} ${computerPose === "defeat" ? "is-defeated" : ""}" data-owner="computer" data-owner-mark="${UiRegistry.ownerMeta("computer").mark}">
-              <span class="result-badge">${computerResult}</span>
-              ${fighterArt(computerCharacter, computerPose, true)}
-            </div>
-            <span class="result-quote">「${resultLineForCharacter(computerCharacter, computerPose)}」</span>
-          </div>
-        </div>
-      `;
-}
-
-function normalizeNetworkIntroState(state = {}) {
-  const ownOwner = state.ownOwner === "computer" ? "computer" : "player";
-  return {
-    active: Boolean(state.active),
-    ownOwner,
-    revealOpponent: Boolean(state.revealOpponent),
-    knownChoices: {
-      player: state.knownChoices?.player !== false,
-      computer: state.knownChoices?.computer !== false,
-    },
-  };
-}
-
-function setNetworkIntroState(state = {}) {
-  networkIntroState = normalizeNetworkIntroState(state);
-  if (
-    UiDom.overlay.classList.contains("show") &&
-    !UiDom.winnerPortrait.hidden &&
-    !UiDom.winnerPortrait.querySelector("[data-result-owner]") &&
-    !isLogoTransitionActive()
-  ) {
-    renderIntroPortraits(introDetailsOpen);
-  }
-}
-
-function isNetworkOpponentOwner(owner) {
-  return networkIntroState.active && owner !== networkIntroState.ownOwner;
-}
-
-function shouldHideNetworkOwner(owner) {
-  if (!isNetworkOpponentOwner(owner)) return false;
-  return !networkIntroState.revealOpponent || networkIntroState.knownChoices[owner] === false;
-}
-
-function networkHiddenPortraitMarkup(owner) {
-  return `
-        <div class="fighter-portrait is-random is-network-hidden" data-owner="${owner}" data-owner-mark="${UiRegistry.ownerMeta(owner).mark}" style="${characterStyle({
-          color: UiRegistry.ownerMeta(owner).color,
-          line: UiRegistry.ownerMeta(owner).line,
-          accent: "#fbbf24",
-        }, owner)}">
-          <span class="fighter-avatar-image random-portrait-mark" aria-hidden="true">?</span>
-        </div>
-      `;
-}
-
-function renderIntroPortraits(showDetails = introDetailsOpen) {
-  introDetailsOpen = showDetails;
-  if (networkIntroState.active && selectedPortraitOwner !== networkIntroState.ownOwner) {
-    selectedPortraitOwner = networkIntroState.ownOwner;
-  }
-  if (showDetails) setIntroDetailsChrome();
-  else setIntroLobbyChrome();
-  const selectedCharacter = UiRegistry.selectedCharacterFor(selectedPortraitOwner);
-  UiDom.winnerPortrait.hidden = false;
-  hideCharacterStage();
-  UiDom.characterStage.innerHTML = "";
-  if (!showDetails) {
-    UiDom.winnerPortrait.innerHTML = `
-          <div class="intro-avatar-gate">
-            ${["player", "computer"]
-              .map((owner) => {
-                const hideNetworkOwner = shouldHideNetworkOwner(owner);
-                const networkLocked = isNetworkOpponentOwner(owner);
-                const character = hideNetworkOwner ? null : UiRegistry.selectedCharacterFor(owner);
-                const isRandomChoice = UiRegistry.isRandomCharacterChoice(owner);
-                const logoCharacter = isRandomChoice
-                  ? null
-                  : UiRegistry.startLogoCharacterFor(owner);
-                const label = owner === "player" ? "P1" : "P2";
-                const displayName = hideNetworkOwner
-                  ? "?"
-                  : character
-                    ? character.name
-                    : "隨機選擇";
-                const motto = hideNetworkOwner
-                  ? "?"
-                  : character?.motto || "開局抽選，答案稍後揭曉。";
-                const introAttrs = networkLocked
-                  ? `aria-label="${label} 角色由對手選擇" aria-disabled="true"`
-                  : `role="button" tabindex="0" data-open-intro="${owner}" aria-label="開啟${label}角色選擇"`;
-                return `
-                <div class="intro-avatar-button ${networkLocked ? "is-network-locked" : ""}" data-owner="${owner}" style="${characterStyle(
-                   character || {
-                     color: UiRegistry.ownerMeta(owner).color,
-                     line: UiRegistry.ownerMeta(owner).line,
-                    accent: "#fbbf24",
-                   },
-                   owner,
-                )}" ${introAttrs}>
-                  <div class="portrait-card-controls" data-portrait-swipe-owner="${owner}">
-                    ${hideNetworkOwner ? networkHiddenPortraitMarkup(owner) : character ? `<div class="fighter-portrait" data-owner="${owner}" data-owner-mark="${UiRegistry.ownerMeta(owner).mark}">${fighterArt(character, "intro", true, "small")}</div>` : UiRegistry.randomPortraitMarkup(owner)}
-                  </div>
-                  <div class="portrait-label-controls intro-avatar-label-controls">
-                    ${networkLocked ? "" : `<button class="secondary portrait-arrow portrait-label-arrow" type="button" data-portrait-owner="${owner}" data-portrait-shift="-1" aria-label="${UiRegistry.ownerMeta(owner).label} 上一位">‹</button>`}
-                    <span class="intro-avatar-label"><span class="owner-name ${owner === "player" ? "is-p1" : "is-p2"}">${UiRegistry.ownerMeta(owner).label}</span> · ${displayName}</span>
-                    ${networkLocked ? "" : `<button class="secondary portrait-arrow portrait-label-arrow" type="button" data-portrait-owner="${owner}" data-portrait-shift="1" aria-label="${UiRegistry.ownerMeta(owner).label} 下一位">›</button>`}
-                  </div>
-                  <p class="intro-avatar-motto ${character && !hideNetworkOwner ? "" : "is-placeholder"}">${formatIntroMotto(motto, { singleLine: !character || hideNetworkOwner })}</p>
-                  ${
-                    hideNetworkOwner || isRandomChoice
-                      ? `<span class="intro-avatar-logo" aria-hidden="true"><span class="random-portrait-mark intro-avatar-logo-mark">?</span></span>`
-                      : `<span class="intro-avatar-logo" aria-hidden="true"><img src="${UiRegistry.avatarUrl(logoCharacter, "sm")}" srcset="${UiRegistry.avatarSrcset(logoCharacter)}" sizes="52px" alt="${logoCharacter.name} 頭像" decoding="async" loading="lazy"></span>`
-                  }
-                </div>
-              `;
-              })
-              .join("")}
-          </div>
-        `;
-    return;
-  }
-  UiDom.winnerPortrait.innerHTML = `
-        <div class="portrait-select" data-portrait-select>
-          <div class="portrait-pair">
-          ${["player", "computer"]
-            .map((owner) => {
-              const hideNetworkOwner = shouldHideNetworkOwner(owner);
-              const networkLocked = isNetworkOpponentOwner(owner);
-              const character = hideNetworkOwner ? null : UiRegistry.selectedCharacterFor(owner);
-              const label = owner === "player" ? "P1" : "P2";
-              const displayName = hideNetworkOwner
-                ? "?"
-                : character
-                  ? character.name
-                  : "隨機選擇";
-              const optionAttrs = networkLocked
-                ? `aria-label="${label} 角色由對手選擇" aria-disabled="true"`
-                : `role="button" tabindex="0" data-portrait-owner="${owner}"`;
-              return `
-                <div class="portrait-option ${owner === selectedPortraitOwner ? "is-selected" : ""} ${networkLocked ? "is-network-locked" : ""}" data-owner="${owner}" ${optionAttrs} style="${characterStyle(
-                   character || {
-                     color: UiRegistry.ownerMeta(owner).color,
-                     line: UiRegistry.ownerMeta(owner).line,
-                    accent: "#fbbf24",
-                  },
-                  owner,
-                )}">
-                <div class="portrait-card-controls" data-portrait-swipe-owner="${owner}">
-                  ${hideNetworkOwner ? networkHiddenPortraitMarkup(owner) : character ? `<div class="fighter-portrait" data-owner="${owner}" data-owner-mark="${UiRegistry.ownerMeta(owner).mark}" data-full-portrait="${owner}">${fighterArt(character, "intro", true, "small")}</div>` : UiRegistry.randomPortraitMarkup(owner)}
-                </div>
-                <div class="portrait-label-controls">
-                  ${networkLocked ? "" : `<button class="secondary portrait-arrow portrait-label-arrow" type="button" data-portrait-owner="${owner}" data-portrait-shift="-1" aria-label="${UiRegistry.ownerMeta(owner).label} 上一位">‹</button>`}
-                  <span class="portrait-option-label"><span class="owner-name ${owner === "player" ? "is-p1" : "is-p2"}">${UiRegistry.ownerMeta(owner).label}</span> · ${displayName}</span>
-                  ${networkLocked ? "" : `<button class="secondary portrait-arrow portrait-label-arrow" type="button" data-portrait-owner="${owner}" data-portrait-shift="1" aria-label="${UiRegistry.ownerMeta(owner).label} 下一位">›</button>`}
-                </div>
-              </div>
-            `;
-            })
-            .join("")}
-          </div>
-          <div class="portrait-controls">
-            <button class="secondary portrait-arrow" type="button" data-portrait-shift="-1" aria-label="上一位" onclick="applySelectedPortraitCharacter(-1)">‹</button>
-            <div class="portrait-copy" style="${characterStyle(
-              selectedCharacter || {
-                color: UiRegistry.ownerMeta(selectedPortraitOwner).color,
-                line: UiRegistry.ownerMeta(selectedPortraitOwner).line,
-                accent: "#fbbf24",
-              },
-              selectedPortraitOwner,
-            )}">
-              <small><span class="owner-name ${selectedPortraitOwner === "player" ? "is-p1" : "is-p2"}">${selectedPortraitOwner === "player" ? "P1" : "P2"}</span> 角色</small>
-              <strong>${selectedCharacter ? selectedCharacter.name : "隨機選擇"}</strong>
-              <span>${selectedCharacter ? `${selectedCharacter.foodLabel}專精` : "開始遊戲時抽選角色"}</span>
-              <div class="portrait-story">
-                ${selectedCharacter ? characterStoryMarkup(selectedCharacter) : ""}
-              </div>
-            </div>
-            <button class="secondary portrait-arrow" type="button" data-portrait-shift="1" aria-label="下一位" onclick="applySelectedPortraitCharacter(1)">›</button>
-          </div>
-        </div>
-      `;
-}
-
-function selectPortraitOwner(owner) {
-  selectedPortraitOwner = owner === "computer" ? "computer" : "player";
-  renderIntroPortraits(true);
-}
-
-function setPortraitCharacterForOwner(
-  owner,
-  characterId,
-  showDetails = introDetailsOpen,
-) {
-  if (
-    characterId !== randomCharacterChoiceId &&
-    !characterById.has(characterId)
-  )
-    return;
-  selectedPortraitOwner = owner === "computer" ? "computer" : "player";
-  if (selectedPortraitOwner === "player") {
+const {
+  setOverlayChromeVisible,
+  setIntroLobbyChrome,
+  setIntroDetailsChrome,
+  setCharacterStageOverlayMode,
+  buildCharacterStage,
+  showCharacterStage,
+  hideCharacterStage,
+  renderWinnerPortrait,
+  setNetworkIntroState,
+  isNetworkOpponentOwner,
+  shouldHideNetworkOwner,
+  networkHiddenPortraitMarkup,
+  renderIntroPortraits,
+  selectPortraitOwner,
+  setPortraitCharacterForOwner,
+  setSelectedPortraitCharacter,
+  applyPortraitCharacter,
+  applySelectedPortraitCharacter,
+  renderPortraitLightbox,
+  updatePortraitVariantButtons,
+  rerenderPortraitSurfaces,
+  setPortraitVariantMode,
+  togglePortraitVariantMode,
+  shiftPortraitVariantMode,
+  openPortraitLightbox,
+  shiftPortraitLightbox,
+  closePortraitLightbox,
+} = createPortraitsController({
+  uiDom: UiDom,
+  uiRegistry: UiRegistry,
+  uiGame: UiGame,
+  uiAudio: UiAudio,
+  uiStorage: UiStorage,
+  randomCharacterChoiceId,
+  portraitVariantModes,
+  portraitVariantLabels,
+  defaultPortraitVariantMode,
+  characterStyle,
+  fighterPortraitImage,
+  fighterArt,
+  formatIntroMotto,
+  characterStoryMarkup,
+  isLogoTransitionActive,
+  updateResultSharePanel,
+  getCharacters: () => characters,
+  getCharacterById: () => characterById,
+  isRunning: () => running,
+  isGameOver: () => gameOver,
+  getIntroDetailsOpen: () => introDetailsOpen,
+  setIntroDetailsOpen: (value) => {
+    introDetailsOpen = value;
+  },
+  getSelectedPortraitOwner: () => selectedPortraitOwner,
+  setSelectedPortraitOwner: (value) => {
+    selectedPortraitOwner = value;
+  },
+  getPortraitLightboxOwner: () => portraitLightboxOwner,
+  setPortraitLightboxOwner: (value) => {
+    portraitLightboxOwner = value;
+  },
+  getPortraitVariantMode: () => portraitVariantMode,
+  setPortraitVariantModeValue: (value) => {
+    portraitVariantMode = value;
+  },
+  getNetworkIntroState: () => networkIntroState,
+  setNetworkIntroStateValue: (value) => {
+    networkIntroState = value;
+  },
+  setPlayerChoice: (characterId) => {
     playerCharacterChoice = characterId;
-    if (characterId === randomCharacterChoiceId) {
-      UiRegistry.ensureStartLogoRandomCharacterId(selectedPortraitOwner);
-    } else {
-      playerCharacterId = characterId;
-      UiRegistry.clearStartLogoRandomCharacterId(selectedPortraitOwner);
-    }
-  } else {
+    if (characterId !== randomCharacterChoiceId) playerCharacterId = characterId;
+  },
+  setComputerChoice: (characterId) => {
     computerCharacterChoice = characterId;
-    if (characterId === randomCharacterChoiceId) {
-      UiRegistry.ensureStartLogoRandomCharacterId(selectedPortraitOwner);
-    } else {
+    if (characterId !== randomCharacterChoiceId)
       computerCharacterId = characterId;
-      UiRegistry.clearStartLogoRandomCharacterId(selectedPortraitOwner);
-    }
-  }
-  UiRegistry.syncCharacterInputs();
-  UiRegistry.saveCharacterChoices();
-  if (characterId !== randomCharacterChoiceId)
-    UiRegistry.preloadPortraitsFor(selectedPortraitOwner);
-  renderIntroPortraits(showDetails);
-  UiGame.resize();
-  if (typeof UiRegistry.onPortraitChoiceChanged === "function") {
-    UiRegistry.onPortraitChoiceChanged(selectedPortraitOwner);
-  }
-  if (characterId !== randomCharacterChoiceId) {
-    UiAudio.playCharacter(owner, "select", {
-      character: characterById.get(characterId),
-      unlock: true,
-    });
-  }
-}
+  },
+});
 
-function setSelectedPortraitCharacter(characterId) {
-  setPortraitCharacterForOwner(selectedPortraitOwner, characterId);
-}
-
-function applyPortraitCharacter(owner, delta, showDetails = introDetailsOpen) {
-  const safeOwner = owner === "computer" ? "computer" : "player";
-  const currentId = UiRegistry.characterChoiceFor(safeOwner);
-  const choices = [
-    randomCharacterChoiceId,
-    ...characters.map((character) => character.id),
-  ];
-  const currentIndex = Math.max(0, choices.indexOf(currentId));
-  const nextChoice =
-    choices[(currentIndex + delta + choices.length) % choices.length];
-  setPortraitCharacterForOwner(safeOwner, nextChoice, showDetails);
-}
-
-function applySelectedPortraitCharacter(delta) {
-  applyPortraitCharacter(selectedPortraitOwner, delta);
-}
-
-function renderPortraitLightbox() {
-  const character = UiRegistry.characterFor(portraitLightboxOwner);
-  UiDom.portraitLightboxImage.src = UiRegistry.portraitUrl(character, "intro", "md");
-  UiDom.portraitLightboxImage.srcset = UiRegistry.portraitSrcset(character, "intro");
-  UiDom.portraitLightboxImage.sizes = UiRegistry.portraitSizesAttribute("full");
-  UiDom.portraitLightboxImage.alt = character.name;
-  UiDom.portraitLightboxImage.dataset.characterId = character.id;
-  UiDom.portraitLightboxImage.dataset.portraitVariant = portraitVariantMode;
-  UiDom.portraitLightboxCaption.textContent = `${UiRegistry.ownerMeta(portraitLightboxOwner).label} / ${character.name} / ${portraitVariantLabels[portraitVariantMode] || portraitVariantMode}`;
-  updatePortraitVariantButtons();
-}
-
-function updatePortraitVariantButtons() {
-  const currentIndex = portraitVariantModes.indexOf(portraitVariantMode);
-  UiDom.portraitLightboxVariantButtons.forEach((button) => {
-    const delta = button.dataset.portraitLightboxDirection === "up" ? -1 : 1;
-    const nextMode =
-      portraitVariantModes[
-        (currentIndex + delta + portraitVariantModes.length) %
-          portraitVariantModes.length
-      ];
-    button.textContent = `${delta < 0 ? "↑" : "↓"} ${portraitVariantLabels[nextMode] || nextMode}`;
-    button.setAttribute(
-      "aria-label",
-      `${delta < 0 ? "Previous" : "Next"} portrait version: ${portraitVariantLabels[nextMode] || nextMode}`,
-    );
-  });
-}
-
-function rerenderPortraitSurfaces() {
-  if (isLogoTransitionActive()) return;
-  if (!UiDom.characterStage.hidden) buildCharacterStage();
-  if (!UiDom.portraitLightbox.hidden) renderPortraitLightbox();
-  if (UiDom.overlay.classList.contains("show") && !UiDom.winnerPortrait.hidden) {
-    const resultPortraits = UiDom.winnerPortrait.querySelectorAll(
-      "[data-result-owner]",
-    );
-    if (resultPortraits.length) {
-      const playerResult = UiDom.winnerPortrait.querySelector(
-        '[data-result-owner="player"]',
-      );
-      const computerResult = UiDom.winnerPortrait.querySelector(
-        '[data-result-owner="computer"]',
-      );
-      const winner =
-        UiDom.winnerPortrait.querySelector(".result-entry.is-winner")?.dataset
-          .resultOwner || null;
-      renderWinnerPortrait(
-        winner,
-        playerResult?.classList.contains("is-defeated"),
-        computerResult?.classList.contains("is-defeated"),
-      );
-    } else {
-      renderIntroPortraits(introDetailsOpen);
-    }
-  }
-}
-
-function setPortraitVariantMode(mode) {
-  const nextMode =
-    mode === "full"
-      ? "human"
-      : portraitVariantModes.includes(mode)
-        ? mode
-        : defaultPortraitVariantMode;
-  if (portraitVariantMode === nextMode) return;
-  portraitVariantMode = nextMode;
-  UiStorage.set("hexSnakePortraitVariant", portraitVariantMode);
-  rerenderPortraitSurfaces();
-  UiRegistry.preloadPortraitsFor("player");
-  UiRegistry.preloadPortraitsFor("computer");
-}
-
-function togglePortraitVariantMode() {
-  shiftPortraitVariantMode(1);
-}
-
-function shiftPortraitVariantMode(delta) {
-  const currentIndex = Math.max(
-    0,
-    portraitVariantModes.indexOf(portraitVariantMode),
-  );
-  setPortraitVariantMode(
-    portraitVariantModes[
-      (currentIndex + delta + portraitVariantModes.length) %
-        portraitVariantModes.length
-    ],
-  );
-}
-
-function openPortraitLightbox(owner) {
-  portraitLightboxOwner = owner === "computer" ? "computer" : "player";
-  selectedPortraitOwner = portraitLightboxOwner;
-  renderPortraitLightbox();
-  UiDom.portraitLightbox.hidden = false;
-}
-
-function shiftPortraitLightbox(delta) {
-  selectedPortraitOwner = portraitLightboxOwner;
-  const choices = characters.map((character) => character.id);
-  const currentId = UiRegistry.characterFor(selectedPortraitOwner).id;
-  const currentIndex = Math.max(0, choices.indexOf(currentId));
-  const nextChoice =
-    choices[(currentIndex + delta + choices.length) % choices.length];
-  setSelectedPortraitCharacter(nextChoice);
-  renderPortraitLightbox();
-}
-
-function closePortraitLightbox() {
-  UiDom.portraitLightbox.hidden = true;
-  UiDom.portraitLightboxImage.removeAttribute("src");
-  UiDom.portraitLightboxImage.removeAttribute("srcset");
-  UiDom.portraitLightboxImage.removeAttribute("sizes");
-  UiDom.portraitLightboxImage.alt = "";
-  delete UiDom.portraitLightboxImage.dataset.characterId;
-  delete UiDom.portraitLightboxImage.dataset.portraitVariant;
-  UiDom.portraitLightboxCaption.textContent = "";
-}
-
-function resultLineForCharacter(character, pose) {
-  return (
-    character?.resultLines?.[pose] || (pose === "victory" ? "輕鬆~" : "不可能!")
-  );
-}
-
-function setFighterPose(owner, pose, duration = 0) {
-  const module = UiDom.characterStage.querySelector(`[data-module="${owner}"]`);
-  if (!module) return;
-  const character = UiRegistry.characterFor(owner);
-  updateFighterPortraitImage(module, character, pose);
-  clearTimeout(portraitPoseTimers[owner]);
-  if (duration > 0) {
-    portraitPoseTimers[owner] = setTimeout(() => {
-      if (!gameOver) setFighterPose(owner, "idle");
-    }, duration);
-  }
-}
-
-function showFighterCallout(owner, text, options = {}) {
-  const callout = UiDom.characterStage.querySelector(
-    `[data-attack-callout="${owner}"]`,
-  );
-  if (!callout || !text) return;
-  const kind = options.kind || "attack";
-  const duration = options.duration ?? 1200;
-  const locked = options.locked || duration === null;
-  if (lockedFighterCallouts.has(owner) && !locked && !options.force) return;
-  callout.textContent = text;
-  callout.classList.remove(
-    "is-attack",
-    "is-status",
-    "is-interrupt",
-    "is-victory",
-    "is-defeat",
-  );
-  callout.classList.add(`is-${kind}`);
-  callout.classList.add("is-visible");
-  clearTimeout(attackCalloutTimers[owner]);
-  if (locked) {
-    lockedFighterCallouts.add(owner);
-    return;
-  }
-  lockedFighterCallouts.delete(owner);
-  attackCalloutTimers[owner] = setTimeout(() => {
-    if (lockedFighterCallouts.has(owner)) return;
-    callout.classList.remove(
-      "is-visible",
-      "is-attack",
-      "is-status",
-      "is-interrupt",
-      "is-victory",
-      "is-defeat",
-    );
-  }, duration);
-}
-
-function showAttackCallout(owner, profile) {
-  const character = UiRegistry.characterFor(owner);
-  showFighterCallout(
-    owner,
-    profile === "small" ? character.smallMove : character.bigMove,
-  );
-}
-
-function statusCalloutText(text) {
-  return String(text || "")
-    .split(/[！!]+/)
-    .map((item) => item.trim())
-    .filter(Boolean)
-    .map((item) =>
-      item.startsWith("(") && item.endsWith(")") ? item : `(${item})`,
-    )
-    .join("");
-}
-
-function showStatusCallout(owner, text, options = {}) {
-  showFighterCallout(owner, statusCalloutText(text), {
-    kind: options.interrupted ? "interrupt" : "status",
-    duration: options.duration ?? 1350,
-  });
-}
-
-function showResultCallout(owner, pose) {
-  showFighterCallout(owner, resultLineForCharacter(UiRegistry.characterFor(owner), pose), {
-    kind: pose === "victory" ? "victory" : "defeat",
-    duration: null,
-    locked: true,
-  });
-}
-
-function clearFighterCallouts() {
-  lockedFighterCallouts.clear();
-}
-
-function buildResourceHud() {
-  UiDom.resourceBoard.innerHTML = "";
-  resourceEls = new Map();
-  [
-    { owner: "player", title: "P1", color: colors.head },
-    { owner: "computer", title: "P2", color: colors.computerHead },
-  ].forEach((group) => {
-    const panel = document.createElement("div");
-    panel.className = "resource-panel";
-    panel.dataset.owner = group.owner;
-    panel.innerHTML = `
-          <div class="resource-title">
-            <span class="resource-owner"><span class="owner-name ${group.owner === "player" ? "is-p1" : "is-p2"}">${group.title}</span></span>
-            <span class="resource-counters" data-total="${group.owner}">
-              <span class="resource-chip" data-resource="energy" data-energy-chip="${group.owner}" title="能量">
-                <span class="resource-icon energy-icon" aria-hidden="true"></span>
-                <span class="resource-chip-track" data-energy-track="${group.owner}" role="meter" aria-label="能量" aria-valuemin="0">
-                  <span class="resource-chip-fill" data-energy-fill="${group.owner}"></span>
-                </span>
-                <span class="resource-chip-value" data-energy-value="${group.owner}">0/0</span>
-              </span>
-              <span class="resource-chip" data-resource="bomb" data-bomb-chip="${group.owner}" title="炸彈">
-                <span class="resource-icon missile-icon" aria-hidden="true"></span>
-                <span class="resource-chip-track" data-bomb-track="${group.owner}" role="meter" aria-label="炸彈" aria-valuemin="0">
-                  <span class="resource-chip-fill" data-bomb-fill="${group.owner}"></span>
-                </span>
-                <span class="resource-chip-value" data-bomb-value="${group.owner}">0/0</span>
-              </span>
-            </span>
-          </div>
-        `;
-    foodTypes.forEach((type) => {
-      const row = document.createElement("div");
-      row.className = "resource-row";
-      row.style.setProperty("--food-color", type.color);
-      row.style.setProperty("--food-line", type.line);
-      row.innerHTML = `
-            <span class="resource-label">${type.label}</span>
-            <span class="resource-track"><span class="resource-fill" data-fill="${group.owner}-${type.id}"></span></span>
-            <span class="resource-count" data-count="${group.owner}-${type.id}">0</span>
-          `;
-      panel.append(row);
-    });
-    UiDom.resourceBoard.append(panel);
-  });
-  UiDom.resourceBoard.querySelectorAll("[data-count], [data-fill]").forEach((el) => {
-    if (el.dataset.count) resourceEls.set(`${el.dataset.count}-count`, el);
-    if (el.dataset.fill) resourceEls.set(`${el.dataset.fill}-fill`, el);
-  });
-  UiDom.resourceBoard
-    .querySelectorAll(
-      "[data-energy-chip], [data-energy-track], [data-energy-fill], [data-energy-value], [data-bomb-chip], [data-bomb-track], [data-bomb-fill], [data-bomb-value]",
-    )
-    .forEach((el) => {
-      const entry = Object.entries(el.dataset)[0];
-      if (!entry) return;
-      const [key, owner] = entry;
-      resourceEls.set(`${owner}-${key}`, el);
-    });
-}
+const {
+  setFighterPose,
+  showFighterCallout,
+  showAttackCallout,
+  showStatusCallout,
+  showResultCallout,
+  clearFighterCallouts,
+  buildResourceHud,
+} = createCombatHudController({
+  uiDom: UiDom,
+  uiRegistry: UiRegistry,
+  colors,
+  foodTypes,
+  portraitPoseTimers,
+  attackCalloutTimers,
+  lockedFighterCallouts,
+  updateFighterPortraitImage,
+  isGameOver: () => gameOver,
+  setResourceEls: (nextMap) => {
+    resourceEls = nextMap;
+  },
+});
 
 Object.assign(UiRegistry, {
   applyPortraitCharacter,
@@ -4033,13 +2598,6 @@ function collectFood(owner, food) {
     computerAmmoCharge = fighter.ammoCharge;
     if (shouldFlashEnergy) computerEnergyFlashUntil = performance.now() + 1700;
   }
-}
-
-function formatTime(ms) {
-  const totalSeconds = Math.floor(ms / 1000);
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
 
 Object.assign(UiRegistry, {

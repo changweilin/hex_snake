@@ -49,12 +49,16 @@ if (manifest.forbidden?.length) {
   fail(`Build manifest reports forbidden assets:\n${manifest.forbidden.map(item => `${item.path} (${item.reason})`).join("\n")}`);
 }
 
-if (manifest.moduleLoader?.strategy !== "bundled-legacy-fallback") {
-  fail("Build manifest must keep production module strategy as bundled-legacy-fallback.");
+if (manifest.moduleLoader?.strategy !== "esbuild-esm-bundle") {
+  fail("Build manifest must use production module strategy esbuild-esm-bundle.");
 }
 
-if (manifest.moduleLoader?.defaultMode !== "legacy") {
-  fail("Build manifest must keep the production default loader mode as legacy.");
+if (manifest.moduleLoader?.defaultMode !== "module") {
+  fail("Build manifest must set the production default loader mode to module.");
+}
+
+if (manifest.moduleLoader?.bundler !== "esbuild") {
+  fail("Build manifest must record esbuild as the bundler.");
 }
 
 if (manifest.moduleLoader?.productionEntrypoint !== "assets/app.bundle.js") {
