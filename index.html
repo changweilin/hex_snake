@@ -63,6 +63,7 @@
           <span id="perfFps">0 FPS</span>
           <span id="perfFrameMs">0 ms</span>
         </div>
+        <div class="mobile-action-toast" id="mobileActionToast" role="status" aria-live="polite" hidden></div>
         <button class="target-mode-indicator" id="targetModeSmallIndicator" type="button" data-profile-label="小" aria-label="顯示小招目標提示" title="小招目標">
           <span class="target-mode-icon" id="targetModeSmallIcon" aria-hidden="true"></span>
         </button>
@@ -176,6 +177,13 @@
             <span class="settings-toggle-control">
               <input id="sfxMuteToggle" type="checkbox">
               <span>靜音</span>
+            </span>
+          </label>
+          <label class="field settings-toggle-field haptics-toggle-field">
+            <span>震動</span>
+            <span class="settings-toggle-control">
+              <input id="hapticsToggle" type="checkbox" checked>
+              <span>啟用</span>
             </span>
           </label>
           <label class="field settings-toggle-field">
@@ -385,11 +393,29 @@
           </div>
           <div class="control-card action-panel">
             <div class="attack-actions" aria-label="攻擊招式">
-              <button class="attack-button secondary" id="keyboardBigAimButton" type="button" data-keyboard-aim-profile="big" data-pad-pos="top" aria-label="切換大招按鍵目標">Y</button>
-              <button class="attack-button secondary" id="keyboardSmallAimButton" type="button" data-keyboard-aim-profile="small" data-pad-pos="right" aria-label="切換小招按鍵目標">X</button>
-              <button class="attack-button is-selected" id="smallAttackButton" type="button" data-attack-profile="small" data-pad-pos="bottom">小招</button>
-              <button class="attack-button secondary" id="bigAttackButton" type="button" data-attack-profile="big" data-pad-pos="left">大招</button>
+              <button class="attack-button secondary" id="keyboardBigAimButton" type="button" data-keyboard-aim-profile="big" data-pad-pos="top" title="切換大招鎖定目標（Y）" aria-label="切換大招按鍵目標">Y</button>
+              <button class="attack-button secondary" id="keyboardSmallAimButton" type="button" data-keyboard-aim-profile="small" data-pad-pos="right" title="切換小招鎖定目標（X）" aria-label="切換小招按鍵目標">X</button>
+              <button class="attack-button is-selected" id="smallAttackButton" type="button" data-attack-profile="small" data-pad-pos="bottom" title="施放小招（Q / 棋盤左鍵）"><kbd class="attack-btn-key" id="smallAttackKeyBadge">Q</kbd><span class="attack-btn-label">小招</span><span class="attack-btn-sub" id="smallAttackSub" aria-hidden="true"></span></button>
+              <button class="attack-button secondary" id="bigAttackButton" type="button" data-attack-profile="big" data-pad-pos="left" title="施放大招（R / 棋盤右鍵或拖曳）"><kbd class="attack-btn-key" id="bigAttackKeyBadge">R</kbd><span class="attack-btn-label">大招</span><span class="attack-btn-sub" id="bigAttackSub" aria-hidden="true"></span></button>
             </div>
+          </div>
+        </div>
+        <div class="desktop-keybar" id="desktopKeybar" aria-label="鍵盤與滑鼠快捷操作">
+          <div class="desktop-keybar-item" data-desktop-skill="small">
+            <kbd data-keybind-label="smallAttack">Q</kbd>
+            <span>小招 · 左鍵</span>
+          </div>
+          <div class="desktop-keybar-item" data-desktop-skill="big">
+            <kbd data-keybind-label="bigAttack">R</kbd>
+            <span>大招 · 右鍵/拖曳</span>
+          </div>
+          <div class="desktop-keybar-item">
+            <kbd>X</kbd><kbd>Y</kbd>
+            <span>切換鎖定</span>
+          </div>
+          <div class="desktop-keybar-item">
+            <kbd data-keybind-label="pause">Space</kbd>
+            <span>暫停</span>
           </div>
         </div>
         <div class="battle-control-panels" aria-label="自動對弈控制">

@@ -1,8 +1,14 @@
 import { getViewportRect } from "./../render.js";
 import { RenderAI, RenderConfig, RenderDom, RenderGame, RenderState, RenderUI } from "./context.js";
-import { waveValue } from "./primitives.js";
+import { elementColorsFor, waveValue } from "./primitives.js";
 import { drawCircleImpactAt, drawSmallProjectileHead } from "./projectiles-previews.js";
 import { drawSmallCastFrame, drawSmallSkillTrail } from "./small-skills.js";
+import {
+  emitSnakeAmbientSpark,
+  getHitFlashColor,
+  getHitFlashIntensity,
+  getInterpolatedSnakePoints
+} from "./vfx-engine.js";
 
     function isEffectComparisonMode() {
       return new URLSearchParams(window.location.search).has("effectCompare");
@@ -28,7 +34,7 @@ import { drawSmallCastFrame, drawSmallSkillTrail } from "./small-skills.js";
       RenderState.cellSize = Math.max(11, Math.min(28, rowHeight * 0.18, rect.width * 0.018));
 
       RenderDom.ctx.clearRect(0, 0, rect.width, rect.height);
-      RenderDom.ctx.fillStyle = "#111720";
+      RenderDom.ctx.fillStyle = "#0b1120";
       RenderDom.ctx.fillRect(0, 0, rect.width, rect.height);
       RenderDom.ctx.fillStyle = "#e5e7eb";
       RenderDom.ctx.textAlign = "left";
@@ -94,22 +100,26 @@ import { drawSmallCastFrame, drawSmallSkillTrail } from "./small-skills.js";
     }
 
     function drawStatusStar(x, y, size, angle, color, alpha) {
-      RenderDom.ctx.save();
-      RenderDom.ctx.translate(x, y);
-      RenderDom.ctx.rotate(angle);
-      RenderDom.ctx.beginPath();
+      const ctx = RenderDom.ctx;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.beginPath();
       for (let i = 0; i < 8; i += 1) {
-        const r = i % 2 === 0 ? size : size * 0.42;
+        const r = i % 2 === 0 ? size : size * 0.38;
         const a = -Math.PI / 2 + i * Math.PI / 4;
         const px = Math.cos(a) * r;
         const py = Math.sin(a) * r;
-        if (i === 0) RenderDom.ctx.moveTo(px, py);
-        else RenderDom.ctx.lineTo(px, py);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
       }
-      RenderDom.ctx.closePath();
-      RenderDom.ctx.fillStyle = hexToRgba(color, alpha);
-      RenderDom.ctx.fill();
-      RenderDom.ctx.restore();
+      ctx.closePath();
+      ctx.fillStyle = hexToRgba(color, alpha);
+      ctx.fill();
+      ctx.strokeStyle = hexToRgba("#ffffff", alpha * 0.75);
+      ctx.lineWidth = Math.max(0.8, size * 0.14);
+      ctx.stroke();
+      ctx.restore();
     }
 
     function drawStatusEffects(now) {
@@ -120,182 +130,329 @@ import { drawSmallCastFrame, drawSmallSkillTrail } from "./small-skills.js";
     function drawOwnerStatus(owner, now) {
       const parts = RenderAI.ownerSnake(owner);
       if (!parts || !parts.length) return;
-      const head = RenderGame.axialToPixel(parts[0]);
+      const interpPoints = getInterpolatedSnakePoints(owner, parts, now);
+      const head = interpPoints[0] || RenderGame.axialToPixel(parts[0]);
       const character = RenderUI.characterFor(owner);
       const stunned = now < RenderAI.ownerStunUntil(owner);
       const slowed = now < RenderAI.ownerSlowUntil(owner);
       const collisionLocked = RenderAI.ownerCollisionParalysis(owner) > 0 && stunned;
       if (!stunned && !slowed && !collisionLocked) return;
 
-      RenderDom.ctx.save();
+      const ctx = RenderDom.ctx;
+      const cs = RenderState.cellSize;
+      ctx.save();
       if (slowed) {
-        const pulse = waveValue(now / 1400);
-        RenderDom.ctx.beginPath();
-        RenderDom.ctx.ellipse(head.x, head.y + RenderState.cellSize * 0.06, RenderState.cellSize * (0.74 + pulse * 0.18), RenderState.cellSize * 0.46, 0, 0, Math.PI * 2);
-        RenderDom.ctx.strokeStyle = hexToRgba("#93c5fd", 0.54);
-        RenderDom.ctx.lineWidth = Math.max(1.2, RenderState.cellSize * 0.045);
-        RenderDom.ctx.setLineDash([RenderState.cellSize * 0.16, RenderState.cellSize * 0.12]);
-        RenderDom.ctx.stroke();
-        RenderDom.ctx.setLineDash([]);
-        for (let i = 1; i < Math.min(parts.length, 4); i += 1) {
-          const cell = RenderGame.axialToPixel(parts[i]);
-          RenderDom.ctx.beginPath();
-          RenderDom.ctx.moveTo(cell.x - RenderState.cellSize * 0.26, cell.y - RenderState.cellSize * 0.16);
-          RenderDom.ctx.quadraticCurveTo(cell.x, cell.y + RenderState.cellSize * 0.2, cell.x + RenderState.cellSize * 0.26, cell.y - RenderState.cellSize * 0.1);
-          RenderDom.ctx.strokeStyle = hexToRgba("#bfdbfe", 0.22);
-          RenderDom.ctx.lineWidth = Math.max(1, RenderState.cellSize * 0.035);
-          RenderDom.ctx.stroke();
+        const pulse = waveValue(now / 1200);
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        ctx.beginPath();
+        ctx.ellipse(head.x, head.y + cs * 0.08, cs * (0.78 + pulse * 0.2), cs * 0.48, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = hexToRgba("#7dd3fc", 0.68);
+        ctx.lineWidth = Math.max(1.4, cs * 0.052);
+        ctx.setLineDash([cs * 0.18, cs * 0.12]);
+        ctx.lineDashOffset = -now / 45;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        for (let i = 1; i < Math.min(interpPoints.length, 5); i += 1) {
+          const pt = interpPoints[i];
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, cs * 0.46, 0, Math.PI * 2);
+          ctx.strokeStyle = hexToRgba("#bae6fd", 0.26 * (1 - i * 0.15));
+          ctx.lineWidth = Math.max(1, cs * 0.036);
+          ctx.stroke();
         }
+        ctx.restore();
       }
 
       if (stunned) {
-        const spin = now / 620;
-        const orbit = RenderState.cellSize * 0.92;
-        RenderDom.ctx.beginPath();
-        RenderDom.ctx.arc(head.x, head.y, orbit, 0, Math.PI * 2);
-        RenderDom.ctx.strokeStyle = hexToRgba(character.line, 0.42);
-        RenderDom.ctx.lineWidth = Math.max(1.2, RenderState.cellSize * 0.035);
-        RenderDom.ctx.stroke();
+        const spin = now / 520;
+        const orbit = cs * 0.96;
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        ctx.beginPath();
+        ctx.ellipse(head.x, head.y - cs * 0.14, orbit, orbit * 0.56, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = hexToRgba("#fef08a", 0.52);
+        ctx.lineWidth = Math.max(1.4, cs * 0.042);
+        ctx.stroke();
         for (let i = 0; i < 5; i += 1) {
           const angle = spin + i * Math.PI * 2 / 5;
           drawStatusStar(
             head.x + Math.cos(angle) * orbit,
-            head.y + Math.sin(angle) * orbit * 0.72,
-            RenderState.cellSize * 0.14,
-            angle,
-            i % 2 ? character.accent : character.line,
-            0.84
+            head.y - cs * 0.14 + Math.sin(angle) * orbit * 0.56,
+            cs * 0.17,
+            angle * 2,
+            i % 2 ? "#facc15" : "#ffffff",
+            0.94
           );
         }
+        ctx.restore();
       }
 
       if (collisionLocked) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
         for (let i = 0; i < 6; i += 1) {
-          const angle = i * Math.PI * 2 / 6 + waveValue(now / 420, i * 0.1) * 0.28;
-          const inner = RenderState.cellSize * 0.42;
-          const outer = RenderState.cellSize * 0.92;
-          RenderDom.ctx.beginPath();
-          RenderDom.ctx.moveTo(head.x + Math.cos(angle) * inner, head.y + Math.sin(angle) * inner);
-          RenderDom.ctx.lineTo(head.x + Math.cos(angle + 0.13) * outer, head.y + Math.sin(angle + 0.13) * outer);
-          RenderDom.ctx.strokeStyle = hexToRgba("#fef3c7", 0.58);
-          RenderDom.ctx.lineWidth = Math.max(1.2, RenderState.cellSize * 0.04);
-          RenderDom.ctx.stroke();
+          const angle = i * Math.PI * 2 / 6 + waveValue(now / 360, i * 0.1) * 0.34;
+          const inner = cs * 0.38;
+          const outer = cs * 0.98;
+          ctx.beginPath();
+          ctx.moveTo(head.x + Math.cos(angle) * inner, head.y + Math.sin(angle) * inner);
+          ctx.lineTo(head.x + Math.cos(angle + 0.15) * outer, head.y + Math.sin(angle + 0.15) * outer);
+          ctx.strokeStyle = hexToRgba("#fef3c7", 0.72);
+          ctx.lineWidth = Math.max(1.4, cs * 0.048);
+          ctx.stroke();
         }
+        ctx.restore();
       }
-      RenderDom.ctx.restore();
+      ctx.restore();
     }
 
-    function drawFoodToken(x, y, tokenTypes) {
+    function traceFoodShape(ctx, typeId, x, y, size) {
+      ctx.beginPath();
+      if (typeId === "black") {
+        ctx.arc(x, y, size * 0.8, 0, Math.PI * 2);
+      } else if (typeId === "protein") {
+        ctx.arc(x, y, size * 0.76, 0, Math.PI * 2);
+      } else if (typeId === "fat") {
+        ctx.moveTo(x, y - size * 0.86);
+        ctx.lineTo(x + size * 0.84, y);
+        ctx.lineTo(x, y + size * 0.86);
+        ctx.lineTo(x - size * 0.84, y);
+        ctx.closePath();
+      } else if (typeId === "fiber") {
+        for (let i = 0; i < 5; i += 1) {
+          const angle = -Math.PI / 2 + i * Math.PI * 2 / 5;
+          const px = x + Math.cos(angle) * size * 0.84;
+          const py = y + Math.sin(angle) * size * 0.84;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+      } else {
+        ctx.moveTo(x, y - size * 0.92);
+        ctx.lineTo(x + size * 0.84, y + size * 0.6);
+        ctx.lineTo(x - size * 0.84, y + size * 0.6);
+        ctx.closePath();
+      }
+    }
+
+    function drawFoodToken(x, y, tokenTypes, now = performance.now(), food = null) {
       const types = Array.isArray(tokenTypes) ? tokenTypes : [tokenTypes];
       const type = types[0];
       const secondaryType = types[1];
       if (!type) return;
-      const size = RenderState.cellSize * 0.62;
-      RenderDom.ctx.save();
-      RenderDom.ctx.shadowColor = "rgba(0,0,0,0.42)";
-      RenderDom.ctx.shadowBlur = 10;
-      RenderDom.ctx.shadowOffsetY = 4;
-      RenderDom.ctx.fillStyle = type.color;
-      RenderDom.ctx.strokeStyle = "#f8fafc";
-      RenderDom.ctx.lineWidth = Math.max(2, RenderState.cellSize * 0.09);
 
-      if (type.id === "black") {
-        RenderDom.ctx.beginPath();
-        RenderDom.ctx.arc(x, y, size * 0.78, 0, Math.PI * 2);
-      } else if (type.id === "protein") {
-        RenderDom.ctx.beginPath();
-        RenderDom.ctx.arc(x, y, size * 0.74, 0, Math.PI * 2);
-      } else if (type.id === "fat") {
-        RenderDom.ctx.beginPath();
-        RenderDom.ctx.moveTo(x, y - size * 0.82);
-        RenderDom.ctx.lineTo(x + size * 0.82, y);
-        RenderDom.ctx.lineTo(x, y + size * 0.82);
-        RenderDom.ctx.lineTo(x - size * 0.82, y);
-        RenderDom.ctx.closePath();
-      } else if (type.id === "fiber") {
-        RenderDom.ctx.beginPath();
-        for (let i = 0; i < 5; i += 1) {
-          const angle = -Math.PI / 2 + i * Math.PI * 2 / 5;
-          const px = x + Math.cos(angle) * size * 0.82;
-          const py = y + Math.sin(angle) * size * 0.82;
-          if (i === 0) RenderDom.ctx.moveTo(px, py);
-          else RenderDom.ctx.lineTo(px, py);
-        }
-        RenderDom.ctx.closePath();
+      const ctx = RenderDom.ctx;
+      const cs = RenderState.cellSize;
+      const size = cs * 0.64;
+      const seedPhase = food ? ((food.q * 1.7 + food.r * 2.3) % 6.28) : (x * 0.03 + y * 0.02);
+      const bob = Math.sin(now / 420 + seedPhase) * cs * 0.068;
+      const pulse = 0.5 + 0.5 * Math.sin(now / 520 + seedPhase);
+      const fy = y + bob;
+
+      ctx.save();
+
+      // 1. Soft pulsing ground shadow on the hex stone
+      ctx.beginPath();
+      ctx.ellipse(x, y + size * 0.62, size * (0.64 - bob / (cs * 0.45) * 0.08), size * 0.25, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(2, 6, 15, 0.52)";
+      ctx.fill();
+
+      // 2. Outer elemental runestone aura glow (Tower-of-Saviors jewel radiance)
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const auraGrad = ctx.createRadialGradient(x, fy, size * 0.14, x, fy, size * (1.24 + pulse * 0.18));
+      auraGrad.addColorStop(0, hexToRgba(type.color, 0.34 + pulse * 0.14));
+      if (secondaryType) {
+        auraGrad.addColorStop(0.52, hexToRgba(secondaryType.color, 0.2 + pulse * 0.08));
       } else {
-        RenderDom.ctx.beginPath();
-        RenderDom.ctx.moveTo(x, y - size * 0.9);
-        RenderDom.ctx.lineTo(x + size * 0.82, y + size * 0.58);
-        RenderDom.ctx.lineTo(x - size * 0.82, y + size * 0.58);
-        RenderDom.ctx.closePath();
+        auraGrad.addColorStop(0.55, hexToRgba(type.color, 0.14));
       }
+      auraGrad.addColorStop(1, hexToRgba(type.color, 0));
+      ctx.beginPath();
+      ctx.arc(x, fy, size * (1.24 + pulse * 0.18), 0, Math.PI * 2);
+      ctx.fillStyle = auraGrad;
+      ctx.fill();
+      ctx.restore();
+
+      // 3. Faceted crystal runestone body
+      traceFoodShape(ctx, type.id, x, fy, size);
 
       if (secondaryType) {
-        RenderDom.ctx.save();
-        RenderDom.ctx.clip();
-        RenderDom.ctx.fillStyle = type.color;
-        RenderDom.ctx.fillRect(x - size, y - size, size, size * 2);
-        RenderDom.ctx.fillStyle = secondaryType.color;
-        RenderDom.ctx.fillRect(x, y - size, size, size * 2);
-        RenderDom.ctx.restore();
-      } else {
-        RenderDom.ctx.fill();
-      }
-      RenderDom.ctx.stroke();
-      RenderDom.ctx.shadowColor = "transparent";
+        ctx.save();
+        ctx.clip();
+        const leftGrad = ctx.createRadialGradient(x - size * 0.28, fy - size * 0.28, size * 0.06, x - size * 0.1, fy, size * 1.05);
+        leftGrad.addColorStop(0, "#ffffff");
+        leftGrad.addColorStop(0.32, type.color);
+        leftGrad.addColorStop(1, "#0f172a");
+        ctx.fillStyle = leftGrad;
+        ctx.fillRect(x - size, fy - size, size, size * 2);
 
-      RenderDom.ctx.strokeStyle = "#111720";
-      RenderDom.ctx.fillStyle = "#111720";
-      RenderDom.ctx.lineWidth = Math.max(2, RenderState.cellSize * 0.08);
-      RenderDom.ctx.lineCap = "round";
-      RenderDom.ctx.lineJoin = "round";
-      if (type.id === "black") {
-        RenderDom.ctx.strokeStyle = "#e5e7eb";
-        RenderDom.ctx.lineWidth = Math.max(2, RenderState.cellSize * 0.07);
-        RenderDom.ctx.beginPath();
-        RenderDom.ctx.moveTo(x - size * 0.38, y);
-        for (let i = 0; i < 6; i += 1) {
-          const px = x - size * 0.28 + i * size * 0.12;
-          const py = y + (i % 2 === 0 ? -size * 0.16 : size * 0.16);
-          RenderDom.ctx.lineTo(px, py);
-        }
-        RenderDom.ctx.lineTo(x + size * 0.38, y);
-        RenderDom.ctx.stroke();
-        RenderDom.ctx.fillStyle = "#e5e7eb";
-        RenderDom.ctx.beginPath();
-        RenderDom.ctx.arc(x - size * 0.38, y, size * 0.1, 0, Math.PI * 2);
-        RenderDom.ctx.fill();
-      } else if (type.id === "protein") {
-        RenderDom.ctx.beginPath();
-        RenderDom.ctx.moveTo(x - size * 0.32, y - size * 0.08);
-        RenderDom.ctx.bezierCurveTo(x - size * 0.18, y - size * 0.36, x + size * 0.22, y - size * 0.36, x + size * 0.34, y - size * 0.04);
-        RenderDom.ctx.bezierCurveTo(x + size * 0.14, y + size * 0.1, x - size * 0.12, y + size * 0.24, x - size * 0.3, y + size * 0.36);
-        RenderDom.ctx.stroke();
-      } else if (type.id === "fat") {
-        RenderDom.ctx.beginPath();
-        RenderDom.ctx.arc(x, y, size * 0.2, 0, Math.PI * 2);
-        RenderDom.ctx.fill();
-      } else if (type.id === "fiber") {
-        RenderDom.ctx.beginPath();
-        RenderDom.ctx.moveTo(x, y + size * 0.44);
-        RenderDom.ctx.quadraticCurveTo(x - size * 0.18, y - size * 0.06, x + size * 0.34, y - size * 0.42);
-        RenderDom.ctx.moveTo(x - size * 0.02, y + size * 0.1);
-        RenderDom.ctx.lineTo(x - size * 0.34, y - size * 0.16);
-        RenderDom.ctx.moveTo(x + size * 0.08, y - size * 0.1);
-        RenderDom.ctx.lineTo(x + size * 0.38, y + size * 0.02);
-        RenderDom.ctx.stroke();
+        const rightGrad = ctx.createRadialGradient(x + size * 0.24, fy - size * 0.28, size * 0.06, x + size * 0.1, fy, size * 1.05);
+        rightGrad.addColorStop(0, "#ffffff");
+        rightGrad.addColorStop(0.32, secondaryType.color);
+        rightGrad.addColorStop(1, "#0f172a");
+        ctx.fillStyle = rightGrad;
+        ctx.fillRect(x, fy - size, size, size * 2);
+
+        // Luminous golden prism seam between dual-color halves
+        ctx.beginPath();
+        ctx.moveTo(x, fy - size);
+        ctx.lineTo(x, fy + size);
+        ctx.strokeStyle = "rgba(254, 240, 138, 0.9)";
+        ctx.lineWidth = Math.max(1.5, cs * 0.055);
+        ctx.stroke();
+        ctx.restore();
       } else {
-        RenderDom.ctx.beginPath();
-        RenderDom.ctx.moveTo(x - size * 0.3, y - size * 0.08);
-        RenderDom.ctx.lineTo(x, y + size * 0.24);
-        RenderDom.ctx.lineTo(x + size * 0.3, y - size * 0.08);
-        RenderDom.ctx.stroke();
+        const gemGrad = ctx.createRadialGradient(
+          x - size * 0.26,
+          fy - size * 0.3,
+          size * 0.06,
+          x,
+          fy + size * 0.08,
+          size * 1.02
+        );
+        if (type.id === "black") {
+          gemGrad.addColorStop(0, "#64748b");
+          gemGrad.addColorStop(0.36, "#1e293b");
+          gemGrad.addColorStop(0.82, "#090d16");
+          gemGrad.addColorStop(1, "#020617");
+        } else {
+          gemGrad.addColorStop(0, "#ffffff");
+          gemGrad.addColorStop(0.24, type.color);
+          gemGrad.addColorStop(0.78, type.color);
+          gemGrad.addColorStop(1, "#0f172a");
+        }
+        ctx.fillStyle = gemGrad;
+        ctx.fill();
       }
-      RenderDom.ctx.restore();
+
+      // 4. Inner crystal specular facet highlight
+      ctx.save();
+      traceFoodShape(ctx, type.id, x, fy, size * 0.88);
+      ctx.clip();
+      const gloss = ctx.createLinearGradient(x - size * 0.5, fy - size * 0.8, x + size * 0.3, fy + size * 0.15);
+      gloss.addColorStop(0, "rgba(255, 255, 255, 0.54)");
+      gloss.addColorStop(0.45, "rgba(255, 255, 255, 0.12)");
+      gloss.addColorStop(1, "rgba(255, 255, 255, 0)");
+      ctx.fillStyle = gloss;
+      ctx.beginPath();
+      ctx.ellipse(x - size * 0.14, fy - size * 0.34, size * 0.62, size * 0.34, -0.32, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // 5. Crisp metallic jewel rim
+      traceFoodShape(ctx, type.id, x, fy, size);
+      ctx.strokeStyle = secondaryType ? "#fef08a" : (type.id === "black" ? "#c084fc" : "#f8fafc");
+      ctx.lineWidth = Math.max(1.8, cs * 0.082);
+      ctx.stroke();
+
+      // 6. Luminous etched inner emblem (crisp dark halo + bright core)
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      const drawGlyphPath = () => {
+        if (type.id === "black") {
+          ctx.beginPath();
+          ctx.moveTo(x - size * 0.38, fy);
+          for (let i = 0; i < 6; i += 1) {
+            const px = x - size * 0.28 + i * size * 0.12;
+            const py = fy + (i % 2 === 0 ? -size * 0.16 : size * 0.16);
+            ctx.lineTo(px, py);
+          }
+          ctx.lineTo(x + size * 0.38, fy);
+        } else if (type.id === "protein") {
+          ctx.beginPath();
+          ctx.moveTo(x - size * 0.32, fy - size * 0.08);
+          ctx.bezierCurveTo(x - size * 0.18, fy - size * 0.36, x + size * 0.22, fy - size * 0.36, x + size * 0.34, fy - size * 0.04);
+          ctx.bezierCurveTo(x + size * 0.14, fy + size * 0.1, x - size * 0.12, fy + size * 0.24, x - size * 0.3, fy + size * 0.36);
+        } else if (type.id === "fat") {
+          ctx.beginPath();
+          ctx.arc(x, fy, size * 0.2, 0, Math.PI * 2);
+        } else if (type.id === "fiber") {
+          ctx.beginPath();
+          ctx.moveTo(x, fy + size * 0.42);
+          ctx.quadraticCurveTo(x - size * 0.18, fy - size * 0.06, x + size * 0.32, fy - size * 0.4);
+          ctx.moveTo(x - size * 0.02, fy + size * 0.1);
+          ctx.lineTo(x - size * 0.32, fy - size * 0.15);
+          ctx.moveTo(x + size * 0.08, fy - size * 0.1);
+          ctx.lineTo(x + size * 0.36, fy + size * 0.02);
+        } else {
+          ctx.beginPath();
+          ctx.moveTo(x - size * 0.3, fy - size * 0.08);
+          ctx.lineTo(x, fy + size * 0.24);
+          ctx.lineTo(x + size * 0.3, fy - size * 0.08);
+        }
+      };
+
+      if (type.id === "fat") {
+        drawGlyphPath();
+        ctx.fillStyle = "#111720";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,0.65)";
+        ctx.lineWidth = Math.max(1.1, cs * 0.036);
+        ctx.stroke();
+      } else {
+        drawGlyphPath();
+        ctx.strokeStyle = type.id === "black" ? "rgba(192,132,252,0.55)" : "rgba(15,23,42,0.88)";
+        ctx.lineWidth = Math.max(3, cs * 0.12);
+        ctx.stroke();
+
+        drawGlyphPath();
+        ctx.strokeStyle = type.id === "black" ? "#f3e8ff" : "#ffffff";
+        ctx.lineWidth = Math.max(1.5, cs * 0.056);
+        ctx.stroke();
+
+        if (type.id === "black") {
+          ctx.fillStyle = "#e9d5ff";
+          ctx.beginPath();
+          ctx.arc(x - size * 0.38, fy, size * 0.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+
+      // 7. Twinkling 4-point star glint on crystal edge
+      const glintScale = 0.55 + pulse * 0.65;
+      const gx = x + size * 0.44;
+      const gy = fy - size * 0.44;
+      const gs = Math.max(2, cs * 0.13 * glintScale);
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+      ctx.beginPath();
+      ctx.moveTo(gx, gy - gs);
+      ctx.lineTo(gx + gs * 0.24, gy - gs * 0.24);
+      ctx.lineTo(gx + gs, gy);
+      ctx.lineTo(gx + gs * 0.24, gy + gs * 0.24);
+      ctx.lineTo(gx, gy + gs);
+      ctx.lineTo(gx - gs * 0.24, gy + gs * 0.24);
+      ctx.lineTo(gx - gs, gy);
+      ctx.lineTo(gx - gs * 0.24, gy - gs * 0.24);
+      ctx.closePath();
+      ctx.fill();
+
+      // Orbiting twin motes for dual-color Peaches
+      if (secondaryType) {
+        const orbitA = now / 480 + seedPhase;
+        [0, Math.PI].forEach((offset, idx) => {
+          const ox = x + Math.cos(orbitA + offset) * size * 0.96;
+          const oy = fy + Math.sin(orbitA + offset) * size * 0.62;
+          ctx.beginPath();
+          ctx.arc(ox, oy, Math.max(1.8, cs * 0.075), 0, Math.PI * 2);
+          ctx.fillStyle = hexToRgba(idx === 0 ? type.color : secondaryType.color, 0.92);
+          ctx.fill();
+        });
+      }
+      ctx.restore();
+
+      ctx.restore();
     }
 
     function hexToRgba(hex, alpha) {
+      if (!hex || typeof hex !== "string") return `rgba(255,255,255,${alpha})`;
       const value = hex.replace("#", "");
+      if (value.length !== 6) return `rgba(255,255,255,${alpha})`;
       const bigint = Number.parseInt(value, 16);
       const r = (bigint >> 16) & 255;
       const g = (bigint >> 8) & 255;
@@ -315,14 +472,25 @@ import { drawSmallCastFrame, drawSmallSkillTrail } from "./small-skills.js";
       RenderDom.ctx.closePath();
     }
 
-    function strokeHeadEye(x, y, radius, fill = "#111720") {
-      RenderDom.ctx.beginPath();
-      RenderDom.ctx.arc(x, y, radius, 0, Math.PI * 2);
-      RenderDom.ctx.fillStyle = fill;
-      RenderDom.ctx.fill();
-      RenderDom.ctx.strokeStyle = "rgba(255,255,255,0.56)";
-      RenderDom.ctx.lineWidth = Math.max(1, RenderState.cellSize * 0.028);
-      RenderDom.ctx.stroke();
+    function strokeHeadEye(x, y, radius, fill = "#111720", glowColor = "#fef08a") {
+      const ctx = RenderDom.ctx;
+      ctx.save();
+      ctx.shadowColor = hexToRgba(glowColor, 0.85);
+      ctx.shadowBlur = radius * 1.9;
+      ctx.beginPath();
+      ctx.arc(x, y, radius * 1.08, 0, Math.PI * 2);
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.84)";
+      ctx.lineWidth = Math.max(1, RenderState.cellSize * 0.032);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      // Bright specular eye glint
+      ctx.beginPath();
+      ctx.arc(x + radius * 0.28, y - radius * 0.26, Math.max(0.9, radius * 0.34), 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.restore();
     }
 
     function drawMirroredPath(points, scaleY = 1) {
@@ -334,223 +502,415 @@ import { drawSmallCastFrame, drawSmallSkillTrail } from "./small-skills.js";
       RenderDom.ctx.stroke();
     }
 
-    function drawSnakeHeadDetail(x, y, palette) {
+    function drawSnakeHeadDetail(x, y, palette, now = performance.now()) {
       const character = palette.character;
       if (!character) return;
-      const headSize = RenderState.cellSize * 0.82;
+      const ctx = RenderDom.ctx;
+      const cs = RenderState.cellSize;
+      const headSize = cs * 0.86;
       const angle = RenderConfig.directions[palette.direction ?? 0]?.angle ?? -90;
       const accent = character.accent || palette.headLine;
       const line = character.line || palette.headLine;
+      const element = elementColorsFor(character);
+      const breath = 0.5 + 0.5 * Math.sin(now / 380);
 
-      RenderDom.ctx.save();
-      RenderDom.ctx.translate(x, y);
-      RenderDom.ctx.rotate(angle * Math.PI / 180);
-      drawLocalHex(headSize * 0.94);
-      RenderDom.ctx.clip();
-      RenderDom.ctx.lineCap = "round";
-      RenderDom.ctx.lineJoin = "round";
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle * Math.PI / 180);
+      drawLocalHex(headSize * 0.96);
+      ctx.clip();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
 
-      RenderDom.ctx.fillStyle = hexToRgba("#ffffff", palette.owner === "computer" ? 0.1 : 0.16);
-      RenderDom.ctx.beginPath();
-      RenderDom.ctx.ellipse(headSize * 0.06, -headSize * 0.24, headSize * 0.42, headSize * 0.16, -0.25, 0, Math.PI * 2);
-      RenderDom.ctx.fill();
+      // 3D glossy cranial highlight
+      ctx.fillStyle = hexToRgba("#ffffff", palette.owner === "computer" ? 0.14 : 0.22);
+      ctx.beginPath();
+      ctx.ellipse(headSize * 0.08, -headSize * 0.24, headSize * 0.46, headSize * 0.18, -0.25, 0, Math.PI * 2);
+      ctx.fill();
 
       if (character.id === "dragon") {
-        RenderDom.ctx.strokeStyle = line;
-        RenderDom.ctx.lineWidth = Math.max(1.6, RenderState.cellSize * 0.055);
-        drawMirroredPath([[-headSize * 0.2, -headSize * 0.18], [headSize * 0.1, -headSize * 0.26], [headSize * 0.42, -headSize * 0.08]]);
-        drawMirroredPath([[-headSize * 0.2, -headSize * 0.18], [headSize * 0.1, -headSize * 0.26], [headSize * 0.42, -headSize * 0.08]], -1);
-        RenderDom.ctx.fillStyle = accent;
-        [[-0.18, -0.46], [0.02, -0.42], [-0.18, 0.46], [0.02, 0.42]].forEach(([hx, hy]) => {
-          RenderDom.ctx.beginPath();
-          RenderDom.ctx.moveTo(headSize * hx, headSize * hy);
-          RenderDom.ctx.lineTo(headSize * (hx + 0.2), headSize * (hy * 0.58));
-          RenderDom.ctx.lineTo(headSize * (hx - 0.05), headSize * (hy * 0.22));
-          RenderDom.ctx.closePath();
-          RenderDom.ctx.fill();
+        ctx.strokeStyle = line;
+        ctx.lineWidth = Math.max(1.8, cs * 0.06);
+        drawMirroredPath([[-headSize * 0.24, -headSize * 0.2], [headSize * 0.12, -headSize * 0.28], [headSize * 0.46, -headSize * 0.08]]);
+        drawMirroredPath([[-headSize * 0.24, -headSize * 0.2], [headSize * 0.12, -headSize * 0.28], [headSize * 0.46, -headSize * 0.08]], -1);
+        ctx.fillStyle = accent;
+        [[-0.2, -0.48], [0.02, -0.44], [-0.2, 0.48], [0.02, 0.44]].forEach(([hx, hy]) => {
+          ctx.beginPath();
+          ctx.moveTo(headSize * hx, headSize * hy);
+          ctx.lineTo(headSize * (hx + 0.22), headSize * (hy * 0.56));
+          ctx.lineTo(headSize * (hx - 0.06), headSize * (hy * 0.2));
+          ctx.closePath();
+          ctx.fill();
         });
-        strokeHeadEye(headSize * 0.22, -headSize * 0.18, Math.max(2, RenderState.cellSize * 0.07));
+        strokeHeadEye(headSize * 0.24, -headSize * 0.19, Math.max(2.2, cs * 0.078), "#0ea5e9", "#fde68a");
+        strokeHeadEye(headSize * 0.24, headSize * 0.19, Math.max(2.2, cs * 0.078), "#0ea5e9", "#fde68a");
       } else if (character.id === "sandworm") {
-        RenderDom.ctx.strokeStyle = line;
-        RenderDom.ctx.lineWidth = Math.max(1.8, RenderState.cellSize * 0.065);
+        ctx.strokeStyle = line;
+        ctx.lineWidth = Math.max(1.8, cs * 0.065);
         for (let i = -1; i <= 1; i += 1) {
-          RenderDom.ctx.beginPath();
-          RenderDom.ctx.ellipse(headSize * (0.08 - i * 0.16), 0, headSize * 0.18, headSize * 0.52, 0, 0, Math.PI * 2);
-          RenderDom.ctx.stroke();
+          ctx.beginPath();
+          ctx.ellipse(headSize * (0.08 - i * 0.16), 0, headSize * 0.18, headSize * 0.54, 0, 0, Math.PI * 2);
+          ctx.stroke();
         }
-        RenderDom.ctx.fillStyle = "#111720";
-        RenderDom.ctx.beginPath();
-        RenderDom.ctx.ellipse(headSize * 0.42, 0, headSize * 0.18, headSize * 0.34, 0, 0, Math.PI * 2);
-        RenderDom.ctx.fill();
-        RenderDom.ctx.strokeStyle = accent;
-        RenderDom.ctx.lineWidth = Math.max(1.2, RenderState.cellSize * 0.04);
+        ctx.fillStyle = "#090d16";
+        ctx.beginPath();
+        ctx.ellipse(headSize * 0.42, 0, headSize * (0.19 + breath * 0.03), headSize * (0.36 + breath * 0.04), 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = Math.max(1.4, cs * 0.048);
         [-0.45, -0.15, 0.15, 0.45].forEach(offset => {
-          RenderDom.ctx.beginPath();
-          RenderDom.ctx.moveTo(headSize * 0.28, headSize * offset);
-          RenderDom.ctx.lineTo(headSize * 0.48, headSize * offset * 0.55);
-          RenderDom.ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(headSize * 0.26, headSize * offset);
+          ctx.lineTo(headSize * 0.5, headSize * offset * 0.52);
+          ctx.stroke();
         });
       } else if (character.id === "quetzal") {
-        RenderDom.ctx.fillStyle = accent;
+        ctx.fillStyle = accent;
         [-0.42, -0.2, 0.02, 0.24].forEach((fy, index) => {
-          RenderDom.ctx.beginPath();
-          RenderDom.ctx.moveTo(-headSize * 0.36 + index * headSize * 0.08, headSize * fy);
-          RenderDom.ctx.lineTo(-headSize * 0.04 + index * headSize * 0.08, headSize * (fy - 0.22));
-          RenderDom.ctx.lineTo(headSize * 0.06 + index * headSize * 0.05, headSize * (fy + 0.02));
-          RenderDom.ctx.closePath();
-          RenderDom.ctx.fill();
+          ctx.beginPath();
+          ctx.moveTo(-headSize * 0.36 + index * headSize * 0.08, headSize * fy);
+          ctx.lineTo(-headSize * 0.04 + index * headSize * 0.08, headSize * (fy - 0.24));
+          ctx.lineTo(headSize * 0.08 + index * headSize * 0.05, headSize * (fy + 0.02));
+          ctx.closePath();
+          ctx.fill();
         });
-        RenderDom.ctx.strokeStyle = line;
-        RenderDom.ctx.lineWidth = Math.max(1.4, RenderState.cellSize * 0.052);
-        RenderDom.ctx.beginPath();
-        RenderDom.ctx.moveTo(-headSize * 0.28, headSize * 0.28);
-        RenderDom.ctx.quadraticCurveTo(headSize * 0.12, -headSize * 0.24, headSize * 0.42, -headSize * 0.02);
-        RenderDom.ctx.stroke();
-        strokeHeadEye(headSize * 0.18, -headSize * 0.16, Math.max(2, RenderState.cellSize * 0.065));
+        ctx.strokeStyle = line;
+        ctx.lineWidth = Math.max(1.6, cs * 0.056);
+        ctx.beginPath();
+        ctx.moveTo(-headSize * 0.28, headSize * 0.28);
+        ctx.quadraticCurveTo(headSize * 0.12, -headSize * 0.24, headSize * 0.44, -headSize * 0.02);
+        ctx.stroke();
+        strokeHeadEye(headSize * 0.2, -headSize * 0.17, Math.max(2.2, cs * 0.072), "#10b981", "#fef08a");
+        strokeHeadEye(headSize * 0.2, headSize * 0.17, Math.max(2.2, cs * 0.072), "#10b981", "#fef08a");
       } else if (character.id === "moray") {
-        RenderDom.ctx.strokeStyle = accent;
-        RenderDom.ctx.lineWidth = Math.max(2, RenderState.cellSize * 0.075);
-        RenderDom.ctx.beginPath();
-        RenderDom.ctx.moveTo(-headSize * 0.44, headSize * 0.12);
-        RenderDom.ctx.quadraticCurveTo(-headSize * 0.02, -headSize * 0.2, headSize * 0.48, -headSize * 0.04);
-        RenderDom.ctx.stroke();
-        RenderDom.ctx.strokeStyle = line;
-        RenderDom.ctx.lineWidth = Math.max(1.4, RenderState.cellSize * 0.046);
-        RenderDom.ctx.beginPath();
-        RenderDom.ctx.moveTo(headSize * 0.12, headSize * 0.16);
-        RenderDom.ctx.lineTo(headSize * 0.48, headSize * 0.16);
-        RenderDom.ctx.stroke();
-        RenderDom.ctx.fillStyle = "#f8fafc";
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = Math.max(2.2, cs * 0.078);
+        ctx.beginPath();
+        ctx.moveTo(-headSize * 0.44, headSize * 0.12);
+        ctx.quadraticCurveTo(-headSize * 0.02, -headSize * 0.22, headSize * 0.5, -headSize * 0.04);
+        ctx.stroke();
+        ctx.strokeStyle = line;
+        ctx.lineWidth = Math.max(1.4, cs * 0.046);
+        ctx.beginPath();
+        ctx.moveTo(headSize * 0.12, headSize * 0.16);
+        ctx.lineTo(headSize * 0.5, headSize * 0.16);
+        ctx.stroke();
+        ctx.fillStyle = "#f8fafc";
         [-0.02, 0.12, 0.26].forEach(tx => {
-          RenderDom.ctx.beginPath();
-          RenderDom.ctx.moveTo(headSize * tx, headSize * 0.16);
-          RenderDom.ctx.lineTo(headSize * (tx + 0.07), headSize * 0.29);
-          RenderDom.ctx.lineTo(headSize * (tx + 0.13), headSize * 0.16);
-          RenderDom.ctx.closePath();
-          RenderDom.ctx.fill();
+          ctx.beginPath();
+          ctx.moveTo(headSize * tx, headSize * 0.16);
+          ctx.lineTo(headSize * (tx + 0.07), headSize * 0.31);
+          ctx.lineTo(headSize * (tx + 0.13), headSize * 0.16);
+          ctx.closePath();
+          ctx.fill();
         });
-        strokeHeadEye(headSize * 0.22, -headSize * 0.16, Math.max(2, RenderState.cellSize * 0.065));
+        strokeHeadEye(headSize * 0.23, -headSize * 0.17, Math.max(2.2, cs * 0.072), "#38bdf8", "#93c5fd");
       } else if (character.id === "gu_king") {
-        RenderDom.ctx.strokeStyle = accent;
-        RenderDom.ctx.lineWidth = Math.max(1.6, RenderState.cellSize * 0.06);
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = Math.max(1.7, cs * 0.062);
         [-0.36, -0.18, 0, 0.18, 0.36].forEach(offset => {
-          RenderDom.ctx.beginPath();
-          RenderDom.ctx.moveTo(-headSize * 0.36, headSize * offset);
-          RenderDom.ctx.lineTo(-headSize * 0.5, headSize * (offset + Math.sign(offset || 1) * 0.14));
-          RenderDom.ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(-headSize * 0.36, headSize * offset);
+          ctx.lineTo(-headSize * 0.52, headSize * (offset + Math.sign(offset || 1) * 0.14));
+          ctx.stroke();
         });
-        RenderDom.ctx.fillStyle = hexToRgba(accent, 0.84);
-        RenderDom.ctx.beginPath();
-        RenderDom.ctx.moveTo(headSize * 0.02, -headSize * 0.36);
-        RenderDom.ctx.lineTo(headSize * 0.18, -headSize * 0.16);
-        RenderDom.ctx.lineTo(headSize * 0.34, -headSize * 0.36);
-        RenderDom.ctx.lineTo(headSize * 0.42, -headSize * 0.1);
-        RenderDom.ctx.lineTo(headSize * 0.1, headSize * 0.02);
-        RenderDom.ctx.closePath();
-        RenderDom.ctx.fill();
-        RenderDom.ctx.beginPath();
-        RenderDom.ctx.moveTo(headSize * 0.02, headSize * 0.36);
-        RenderDom.ctx.lineTo(headSize * 0.18, headSize * 0.16);
-        RenderDom.ctx.lineTo(headSize * 0.34, headSize * 0.36);
-        RenderDom.ctx.lineTo(headSize * 0.42, headSize * 0.1);
-        RenderDom.ctx.lineTo(headSize * 0.1, -headSize * 0.02);
-        RenderDom.ctx.closePath();
-        RenderDom.ctx.fill();
-        strokeHeadEye(headSize * 0.2, -headSize * 0.12, Math.max(2, RenderState.cellSize * 0.06), "#0f172a");
-        strokeHeadEye(headSize * 0.2, headSize * 0.12, Math.max(2, RenderState.cellSize * 0.06), "#0f172a");
+        ctx.fillStyle = hexToRgba(accent, 0.88);
+        ctx.beginPath();
+        ctx.moveTo(headSize * 0.02, -headSize * 0.36);
+        ctx.lineTo(headSize * 0.18, -headSize * 0.16);
+        ctx.lineTo(headSize * 0.34, -headSize * 0.36);
+        ctx.lineTo(headSize * 0.44, -headSize * 0.1);
+        ctx.lineTo(headSize * 0.1, headSize * 0.02);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(headSize * 0.02, headSize * 0.36);
+        ctx.lineTo(headSize * 0.18, headSize * 0.16);
+        ctx.lineTo(headSize * 0.34, headSize * 0.36);
+        ctx.lineTo(headSize * 0.44, headSize * 0.1);
+        ctx.lineTo(headSize * 0.1, -headSize * 0.02);
+        ctx.closePath();
+        ctx.fill();
+        strokeHeadEye(headSize * 0.22, -headSize * 0.14, Math.max(2.2, cs * 0.068), "#dc2626", "#a855f7");
+        strokeHeadEye(headSize * 0.22, headSize * 0.14, Math.max(2.2, cs * 0.068), "#dc2626", "#a855f7");
       } else {
-        RenderDom.ctx.strokeStyle = line;
-        RenderDom.ctx.lineWidth = Math.max(1.7, RenderState.cellSize * 0.062);
-        RenderDom.ctx.beginPath();
-        RenderDom.ctx.moveTo(-headSize * 0.16, -headSize * 0.36);
-        RenderDom.ctx.quadraticCurveTo(headSize * 0.18, -headSize * 0.34, headSize * 0.38, -headSize * 0.08);
-        RenderDom.ctx.stroke();
-        RenderDom.ctx.beginPath();
-        RenderDom.ctx.moveTo(-headSize * 0.16, headSize * 0.36);
-        RenderDom.ctx.quadraticCurveTo(headSize * 0.18, headSize * 0.34, headSize * 0.38, headSize * 0.08);
-        RenderDom.ctx.stroke();
-        RenderDom.ctx.strokeStyle = accent;
-        RenderDom.ctx.lineWidth = Math.max(2, RenderState.cellSize * 0.07);
-        RenderDom.ctx.beginPath();
-        RenderDom.ctx.moveTo(-headSize * 0.42, -headSize * 0.18);
-        RenderDom.ctx.lineTo(-headSize * 0.1, -headSize * 0.02);
-        RenderDom.ctx.lineTo(-headSize * 0.42, headSize * 0.18);
-        RenderDom.ctx.stroke();
-        strokeHeadEye(headSize * 0.18, -headSize * 0.12, Math.max(2, RenderState.cellSize * 0.06));
-        strokeHeadEye(headSize * 0.18, headSize * 0.12, Math.max(2, RenderState.cellSize * 0.06));
+        ctx.strokeStyle = line;
+        ctx.lineWidth = Math.max(1.8, cs * 0.065);
+        ctx.beginPath();
+        ctx.moveTo(-headSize * 0.16, -headSize * 0.36);
+        ctx.quadraticCurveTo(headSize * 0.18, -headSize * 0.34, headSize * 0.4, -headSize * 0.08);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-headSize * 0.16, headSize * 0.36);
+        ctx.quadraticCurveTo(headSize * 0.18, headSize * 0.34, headSize * 0.4, headSize * 0.08);
+        ctx.stroke();
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = Math.max(2.2, cs * 0.072);
+        ctx.beginPath();
+        ctx.moveTo(-headSize * 0.44, -headSize * 0.18);
+        ctx.lineTo(-headSize * 0.1, -headSize * 0.02);
+        ctx.lineTo(-headSize * 0.44, headSize * 0.18);
+        ctx.stroke();
+        strokeHeadEye(headSize * 0.2, -headSize * 0.13, Math.max(2.2, cs * 0.068), "#f97316", element.glow);
+        strokeHeadEye(headSize * 0.2, headSize * 0.13, Math.max(2.2, cs * 0.068), "#f97316", element.glow);
       }
 
-      RenderDom.ctx.restore();
+      ctx.restore();
     }
 
-    function drawSnake(parts, palette) {
-      RenderDom.ctx.save();
-      RenderDom.ctx.globalAlpha *= palette.alpha ?? 1;
-      parts.forEach((segment, index) => {
-        const { x, y } = RenderGame.axialToPixel(segment);
-        RenderGame.hexPath(x, y, RenderState.cellSize * (index === 0 ? 0.82 : 0.76));
-        RenderDom.ctx.fillStyle = index === 0 ? palette.head : palette.body;
-        RenderDom.ctx.fill();
-        RenderDom.ctx.strokeStyle = index === 0 ? palette.headLine : palette.bodyLine;
-        RenderDom.ctx.lineWidth = index === 0 ? 3 : 1.5;
-        RenderDom.ctx.stroke();
-        drawSnakeOwnerMark(x, y, index, palette);
-        if (index === 0) {
-          drawSnakeHeadDetail(x, y, palette);
+    function drawHeadChargeCrown(x, y, character, owner, canBig, canSmall, now) {
+      if (!canBig && !canSmall) return;
+      const ctx = RenderDom.ctx;
+      const cs = RenderState.cellSize;
+      const element = elementColorsFor(character || {});
+      const pulse = 0.5 + 0.5 * Math.sin(now / (canBig ? 220 : 380));
+      const rot = now / (canBig ? 900 : 1600) * (owner === "computer" ? -1 : 1);
+      const r = cs * (canBig ? 1.06 + pulse * 0.1 : 0.96 + pulse * 0.06);
+
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.translate(x, y);
+      ctx.rotate(rot);
+
+      // Rotating arcane charge ring
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.setLineDash(canBig ? [cs * 0.34, cs * 0.16] : [cs * 0.22, cs * 0.24]);
+      ctx.strokeStyle = hexToRgba(canBig ? "#fef08a" : element.glow, canBig ? 0.65 + pulse * 0.25 : 0.42 + pulse * 0.16);
+      ctx.lineWidth = Math.max(1.6, cs * (canBig ? 0.075 : 0.048));
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      if (canBig) {
+        // 4 blazing cardinal star tips for Ultimate Ready!
+        for (let i = 0; i < 4; i += 1) {
+          const a = i * Math.PI / 2;
+          const sx = Math.cos(a) * r;
+          const sy = Math.sin(a) * r;
+          ctx.beginPath();
+          ctx.arc(sx, sy, Math.max(2.2, cs * 0.09), 0, Math.PI * 2);
+          ctx.fillStyle = "#ffffff";
+          ctx.fill();
         }
-        drawSnakeSegmentDetail(x, y, index, palette);
-
-      });
-      RenderDom.ctx.restore();
+      }
+      ctx.restore();
     }
 
-    function drawSnakeOwnerMark(x, y, index, palette) {
+    function drawSnake(parts, palette, now = performance.now()) {
+      if (!Array.isArray(parts) || !parts.length) return;
+      const ctx = RenderDom.ctx;
+      const cs = RenderState.cellSize;
+      const points = getInterpolatedSnakePoints(palette.owner, parts, now);
+      if (!points.length) return;
+
+      const character = palette.character || {};
+      const element = elementColorsFor(character);
+      const wrapBreakDist = cs * 2.35;
+      const hitFlash = getHitFlashIntensity(palette.owner, now);
+      const canBig = typeof RenderUI.canAttack === "function" && RenderUI.canAttack(palette.owner, "big");
+      const canSmall = typeof RenderUI.canAttack === "function" && RenderUI.canAttack(palette.owner, "small");
+
+      emitSnakeAmbientSpark(points[0], character, palette.owner, canBig, now);
+
+      ctx.save();
+      ctx.globalAlpha *= palette.alpha ?? 1;
+
+      // 1. Ground contact shadow spine beneath the whole living serpent
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      for (let i = 0; i < points.length - 1; i += 1) {
+        const a = points[i];
+        const b = points[i + 1];
+        if (Math.hypot(b.x - a.x, b.y - a.y) > wrapBreakDist) continue;
+        const t = i / Math.max(1, points.length - 1);
+        const w = cs * (1.28 - t * 0.54);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y + cs * 0.14);
+        ctx.lineTo(b.x, b.y + cs * 0.14);
+        ctx.strokeStyle = "rgba(2, 6, 15, 0.44)";
+        ctx.lineWidth = w;
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 2. Continuous armored/organic serpent spine connecting non-wrapped segments
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      for (let i = points.length - 2; i >= 0; i -= 1) {
+        const a = points[i];
+        const b = points[i + 1];
+        if (Math.hypot(b.x - a.x, b.y - a.y) > wrapBreakDist) continue;
+        const t = i / Math.max(1, points.length - 1);
+        const spineW = cs * (1.16 - t * 0.52);
+
+        // Dark outer scale border
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.strokeStyle = hexToRgba(palette.bodyLine || element.deep, 0.85);
+        ctx.lineWidth = spineW + Math.max(2, cs * 0.1);
+        ctx.stroke();
+
+        // Rich body fill connector
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.strokeStyle = palette.body;
+        ctx.lineWidth = spineW;
+        ctx.stroke();
+
+        // Glowing central elemental meridian flowing from tail -> head
+        const wavePhase = ((now / 720) + t * 2.4) % 1;
+        const energyAlpha = (0.22 + 0.46 * Math.pow(Math.sin(wavePhase * Math.PI), 2)) * (canBig ? 1.35 : 1);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.strokeStyle = hexToRgba(canBig ? element.hot : element.glow, Math.min(0.88, energyAlpha));
+        ctx.lineWidth = Math.max(1.6, spineW * 0.24);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 3. Individual sculpted 3D scale segments (drawn tail -> head so head overlaps cleanly)
+      for (let index = points.length - 1; index >= 0; index -= 1) {
+        const pt = points[index];
+        const x = pt.x;
+        const y = pt.y;
+        const tailT = index / Math.max(1, points.length - 1);
+        const segScale = index === 0
+          ? 0.87
+          : Math.max(0.48, 0.78 - tailT * 0.26);
+        const segR = cs * segScale;
+
+        // Subtle head aura glow beneath head
+        if (index === 0) {
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          const headGlow = ctx.createRadialGradient(x, y, segR * 0.12, x, y, segR * (canBig ? 1.65 : 1.32));
+          headGlow.addColorStop(0, hexToRgba(canBig ? element.hot : element.glow, canBig ? 0.46 : 0.26));
+          headGlow.addColorStop(0.58, hexToRgba(palette.ownerColor || element.primary, 0.16));
+          headGlow.addColorStop(1, hexToRgba(element.deep, 0));
+          ctx.beginPath();
+          ctx.arc(x, y, segR * (canBig ? 1.65 : 1.32), 0, Math.PI * 2);
+          ctx.fillStyle = headGlow;
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // 3D beveled hex segment body
+        RenderGame.hexPath(x, y, segR);
+        const baseColor = index === 0 ? palette.head : palette.body;
+        const segGrad = ctx.createRadialGradient(
+          x - segR * 0.28,
+          y - segR * 0.3,
+          segR * 0.08,
+          x,
+          y + segR * 0.1,
+          segR * 1.08
+        );
+        segGrad.addColorStop(0, hexToRgba("#ffffff", index === 0 ? 0.42 : 0.22));
+        segGrad.addColorStop(0.28, baseColor);
+        segGrad.addColorStop(0.86, baseColor);
+        segGrad.addColorStop(1, "rgba(7, 11, 20, 0.78)");
+        ctx.fillStyle = baseColor;
+        ctx.fill();
+        ctx.fillStyle = segGrad;
+        ctx.fill();
+
+        // Segment rim stroke
+        ctx.strokeStyle = index === 0 ? palette.headLine : palette.bodyLine;
+        ctx.lineWidth = index === 0 ? Math.max(2.4, cs * 0.1) : Math.max(1.3, cs * 0.055);
+        ctx.stroke();
+
+        // Traveling elemental pulse glint on each segment
+        if (index > 0) {
+          const pulseWave = Math.sin((now / 260) + index * 0.65);
+          if (pulseWave > 0.35) {
+            ctx.save();
+            ctx.globalCompositeOperation = "lighter";
+            RenderGame.hexPath(x, y, segR * 0.68);
+            ctx.fillStyle = hexToRgba(canBig ? element.hot : element.glow, (pulseWave - 0.35) * (canBig ? 0.45 : 0.25));
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+
+        drawSnakeOwnerMark(x, y, index, palette, segR);
+        if (index === 0) {
+          drawSnakeHeadDetail(x, y, palette, now);
+          drawHeadChargeCrown(x, y, character, palette.owner, canBig, canSmall, now);
+        } else {
+          drawSnakeSegmentDetail(x, y, index, palette, segR);
+        }
+
+        // Hit-flash overlay when damaged
+        if (hitFlash > 0.02) {
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          RenderGame.hexPath(x, y, segR * 1.04);
+          ctx.fillStyle = hexToRgba(getHitFlashColor(palette.owner), hitFlash * 0.72);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      ctx.restore();
+    }
+
+    function drawSnakeOwnerMark(x, y, index, palette, segR = null) {
+      const cs = RenderState.cellSize;
+      const r = segR ? segR * (index === 0 ? 1.09 : 1.06) : cs * (index === 0 ? 0.9 : 0.82);
       RenderDom.ctx.save();
-      RenderDom.ctx.strokeStyle = palette.ownerColor || palette.headLine;
-      RenderDom.ctx.lineWidth = index === 0 ? Math.max(2, RenderState.cellSize * 0.1) : Math.max(1.2, RenderState.cellSize * 0.055);
-      RenderDom.ctx.setLineDash(palette.owner === "computer" ? [Math.max(3, RenderState.cellSize * 0.14), Math.max(2, RenderState.cellSize * 0.1)] : []);
-      RenderGame.hexPath(x, y, RenderState.cellSize * (index === 0 ? 0.9 : 0.82));
+      RenderDom.ctx.strokeStyle = hexToRgba(palette.ownerColor || palette.headLine, index === 0 ? 0.95 : 0.62);
+      RenderDom.ctx.lineWidth = index === 0 ? Math.max(2.2, cs * 0.1) : Math.max(1.1, cs * 0.048);
+      RenderDom.ctx.setLineDash(palette.owner === "computer" ? [Math.max(3, cs * 0.14), Math.max(2, cs * 0.1)] : []);
+      RenderGame.hexPath(x, y, r);
       RenderDom.ctx.stroke();
       RenderDom.ctx.setLineDash([]);
       RenderDom.ctx.restore();
     }
 
-    function drawSnakeSegmentDetail(x, y, index, palette) {
+    function drawSnakeSegmentDetail(x, y, index, palette, segR = null) {
       const character = palette.character;
       if (!character || index === 0) return;
-      RenderDom.ctx.save();
-      RenderDom.ctx.lineCap = "round";
-      RenderDom.ctx.lineJoin = "round";
-      RenderDom.ctx.strokeStyle = index === 0 ? character.accent : hexToRgba(character.line, 0.88);
-      RenderDom.ctx.fillStyle = hexToRgba(character.accent, index === 0 ? 0.95 : 0.72);
-      RenderDom.ctx.lineWidth = Math.max(1.4, RenderState.cellSize * 0.055);
+      const ctx = RenderDom.ctx;
+      const cs = RenderState.cellSize;
+      const scale = segR ? segR / (cs * 0.76) : 1;
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = hexToRgba(character.line, 0.86);
+      ctx.fillStyle = hexToRgba(character.accent, 0.82);
+      ctx.lineWidth = Math.max(1.2, cs * 0.05 * scale);
 
       if (palette.owner === "computer") {
-        RenderDom.ctx.beginPath();
-        RenderDom.ctx.arc(x, y, RenderState.cellSize * (index === 0 ? 0.58 : 0.5), Math.PI * 0.18, Math.PI * 0.82);
-        RenderDom.ctx.stroke();
-        RenderDom.ctx.beginPath();
-        RenderDom.ctx.arc(x, y, RenderState.cellSize * (index === 0 ? 0.58 : 0.5), Math.PI * 1.18, Math.PI * 1.82);
-        RenderDom.ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(x, y, cs * 0.48 * scale, Math.PI * 0.18, Math.PI * 0.82);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(x, y, cs * 0.48 * scale, Math.PI * 1.18, Math.PI * 1.82);
+        ctx.stroke();
       } else {
-        RenderDom.ctx.beginPath();
-        RenderDom.ctx.moveTo(x - RenderState.cellSize * 0.42, y);
-        RenderDom.ctx.lineTo(x + RenderState.cellSize * 0.42, y);
-        RenderDom.ctx.stroke();
-        RenderDom.ctx.beginPath();
-        RenderDom.ctx.arc(x, y, Math.max(2, RenderState.cellSize * 0.09), 0, Math.PI * 2);
-        RenderDom.ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(x - cs * 0.38 * scale, y);
+        ctx.lineTo(x + cs * 0.38 * scale, y);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(x, y, Math.max(1.8, cs * 0.095 * scale), 0, Math.PI * 2);
+        ctx.fill();
       }
 
-      if (index > 0 && index % 2 === 0) {
-        RenderDom.ctx.strokeStyle = hexToRgba("#ffffff", 0.48);
-        RenderDom.ctx.lineWidth = Math.max(1, RenderState.cellSize * 0.035);
-        RenderDom.ctx.beginPath();
-        RenderDom.ctx.moveTo(x - RenderState.cellSize * 0.22, y - RenderState.cellSize * 0.26);
-        RenderDom.ctx.lineTo(x + RenderState.cellSize * 0.22, y + RenderState.cellSize * 0.26);
-        RenderDom.ctx.stroke();
+      if (index % 2 === 0) {
+        ctx.strokeStyle = hexToRgba("#ffffff", 0.42);
+        ctx.lineWidth = Math.max(0.9, cs * 0.032 * scale);
+        ctx.beginPath();
+        ctx.moveTo(x - cs * 0.2 * scale, y - cs * 0.24 * scale);
+        ctx.lineTo(x + cs * 0.2 * scale, y + cs * 0.24 * scale);
+        ctx.stroke();
       }
-      RenderDom.ctx.restore();
+      ctx.restore();
     }
 
 export {

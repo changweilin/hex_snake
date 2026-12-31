@@ -1,10 +1,10 @@
 import { attackHitStunChances, attackStats, attackVisualType, bandDistanceFromTotalWidth, bandShapeFromTotalWidth, boardLineThrough, cellsNearCells, characterForVisualType, circleDamageMultiplier, damageSnake, directionFromSourceToTarget, directionScreenAngle, directionalAttackTarget, launchAttack, lineBandDamageMultiplier, lobsterFistPath, nextWrappedCell, ownerDirection, pointAlongPath, setDirection, turnDistance } from "./game/combat-rules.js";
 import { Dom, GameAI, GameAbout, GameAudio, GameConfig, GamePlatform, GamePresentationState, GameRender, GameRenderGame, GameReplay, GameRuntimeState, GameStats, GameStorage, GameUI, keyLabel, normalizeKey } from "./game/context.js";
-import { autoStartGame, beginStartLogoCountdown, canRestartAfterGameOver, copyCurrentResultFromControl, createStartingSnake, hexPath, isPlayerAutoControlActive, isRelayModeAvailable, openGameOverCharacterSelect, openMatchHistoryFromEntry, renderReplaySpeedMenu, replaySpeedOptions, resetAutoBattleStepTimers, resetGame, resize, returnToStartScreen, setAutoSpeedMenuOpen, setComputerBattleSpeed, setMobileSheetTab, setReplaySpeedMenuOpen, setStatus, shareCurrentResult, skipLogoTransition, startDailyChallenge, startGame, startSkillTraining, startSpectatorLeague, updateHud } from "./game/match-hud.js";
+import { autoStartGame, beginStartLogoCountdown, canRestartAfterGameOver, clearMobileActionToast, copyCurrentResultFromControl, createStartingSnake, hexPath, isPlayerAutoControlActive, isRelayModeAvailable, openGameOverCharacterSelect, openMatchHistoryFromEntry, renderReplaySpeedMenu, replaySpeedOptions, resetAutoBattleStepTimers, resetGame, resize, returnToStartScreen, setAutoSpeedMenuOpen, setComputerBattleSpeed, setMobileSheetTab, setReplaySpeedMenuOpen, setStatus, shareCurrentResult, showMobileActionToast, skipLogoTransition, startDailyChallenge, startGame, startSkillTraining, startSpectatorLeague, updateHud } from "./game/match-hud.js";
 import { canOwnerTurn, clearRelayRestartTimer, handleLocalNetworkChoiceChanged, hexDistance, isNetworkRoomActive, isOwnerDamageImmune, networkAdapter, networkOwnerIsLocal, networkRoleReveal, refreshNetworkLobbyPresentation, sandwormUndergroundAlpha, sendNetworkLobbyState, setNetworkRoleReveal, setRelayMode, toggleNetworkReadyFromStartButton, updateAutoBattleControls } from "./game/network-session.js";
 import { beginSettingsPageSwipe, cancelSettingsPageSwipe, finishSettingsPageSwipe, handlePlatformBackButton, isSettingsInteractiveTarget, moveSettingsPageSwipe, setGmOpen, setNetworkOpen, setSettingsOpen, suppressSettingsPageClickAfterDrag, toggleNetworkSettings, toggleSettings } from "./game/panels-shell.js";
-import { applyGmSettingsChanged, applyKeybinds, applyLateGameModePreset, applyMidGameModePreset, applySelectedControlProfile, applyUltimateModePreset, axialToPixel, buildCells, clampInitialBombs, clampInitialEnergy, clampInitialStock, commitPendingDirectionKeybind, deleteSelectedControlProfile, flashAttackButton, keyOf, loadSavedCharacterChoices, loadSavedGmSettings, refreshGmPreview, releaseAttackButtonHighlight, renderControlProfiles, resetGmParameters, saveCharacterChoices, saveCurrentControlProfile, saveGmSettings, saveKeybinds, saveSelectedControlProfileId, selectedControlProfile, setAttackButtonHighlight, setComputerDifficulty, setControlProfileStatus, setFoodCount, setGmMode, setGridSize, setInitialBombs, setInitialEnergy, setInitialLength, setInitialSpeed, setInitialStock, setLeftHandMode, setLowPowerPreference, setPendingDirectionKeybind, setPerfStatsVisible, setSelectedControlProfileId, setSettingsLocked, stableVariantIndex, syncCharacterInputs, syncLowPowerMode, triggerTouchFeedback, updateAttackButtons, updateGmPresetHighlight, updatePerfOverlay, updateSettingsActionMode } from "./game/settings-profiles.js";
-import { beginBoardAttackPointer, cancelBoardAttackPointer, cancelControlPadAttackPointer, clearKeyboardAimKeyLocks, clearModuleHold, clearMoveStickHoldTimer, engageMoveStick, finishBoardAttackPointer, finishControlPadAttackPointer, handleKeyboardAimKeyDown, handleKeyboardAimKeyUp, launchDirectPlayerAttack, launchKeyboardPlayerAttack, loop, moveBoardAttackPointer, moveControlPadAttackPointer, moveStick, openSettingsPage, opponentHeadTarget, pointerNearMoveCenter, previewDirectAttack, releaseMoveStick, remindKeyboardAttackTarget, surrenderGame, togglePause } from "./game/simulation-input.js";
+import { applyGmSettingsChanged, applyKeybinds, applyLateGameModePreset, applyMidGameModePreset, applySelectedControlProfile, applyUltimateModePreset, axialToPixel, buildCells, clampInitialBombs, clampInitialEnergy, clampInitialStock, commitPendingDirectionKeybind, deleteSelectedControlProfile, flashAttackButton, keyOf, loadSavedCharacterChoices, loadSavedGmSettings, refreshGmPreview, releaseAttackButtonHighlight, renderControlProfiles, resetGmParameters, saveCharacterChoices, saveCurrentControlProfile, saveGmSettings, saveKeybinds, saveSelectedControlProfileId, selectedControlProfile, setAttackButtonHighlight, setComputerDifficulty, setControlProfileStatus, setFoodCount, setGmMode, setGridSize, setHapticsEnabled, setInitialBombs, setInitialEnergy, setInitialLength, setInitialSpeed, setInitialStock, setLeftHandMode, setLowPowerPreference, setPendingDirectionKeybind, setPerfStatsVisible, setSelectedControlProfileId, setSettingsLocked, stableVariantIndex, syncCharacterInputs, syncHapticsMode, syncLowPowerMode, triggerTouchFeedback, updateAttackButtons, updateGmPresetHighlight, updatePerfOverlay, updateSettingsActionMode } from "./game/settings-profiles.js";
+import { beginBoardAttackPointer, boardCellFromPointer, cancelBoardAttackPointer, cancelControlPadAttackPointer, clearKeyboardAimKeyLocks, clearModuleHold, clearMoveStickHoldTimer, engageMoveStick, finishBoardAttackPointer, finishControlPadAttackPointer, handleKeyboardAimKeyDown, handleKeyboardAimKeyUp, launchDirectPlayerAttack, launchKeyboardPlayerAttack, loop, moveBoardAttackPointer, moveControlPadAttackPointer, moveStick, openSettingsPage, opponentHeadTarget, pointerNearMoveCenter, previewDirectAttack, releaseMoveStick, remindKeyboardAttackTarget, surrenderGame, togglePause } from "./game/simulation-input.js";
 
     const HexSnakeGame = Object.freeze({
       attackHitStunChances,
@@ -523,11 +523,29 @@ import { beginBoardAttackPointer, cancelBoardAttackPointer, cancelControlPadAtta
       return {};
     }
 
+    let attackButtonGesture = null;
+
+    function clearAttackButtonGestureVisuals() {
+      if (attackButtonGesture?.button) {
+        attackButtonGesture.button.classList.remove("is-cancelling");
+      }
+      attackButtonGesture = null;
+    }
+
     function handleAttackButtonDown(event, profile) {
       event.preventDefault();
       event.stopPropagation();
       if (GameUI.isLogoTransitionActive()) return;
       GameRuntimeState.attackButtonPointerId = event.pointerId;
+      const rect = event.currentTarget.getBoundingClientRect();
+      attackButtonGesture = {
+        pointerId: event.pointerId,
+        profile,
+        button: event.currentTarget,
+        centerX: rect.left + rect.width / 2,
+        centerY: rect.top + rect.height / 2,
+        cancelled: false
+      };
       setAttackButtonHighlight(profile);
       triggerTouchFeedback(event, profile === "big" ? 12 : 8);
       try {
@@ -538,14 +556,38 @@ import { beginBoardAttackPointer, cancelBoardAttackPointer, cancelControlPadAtta
       previewDirectAttack(profile);
     }
 
+    function handleAttackButtonMove(event) {
+      if (!attackButtonGesture || event.pointerId !== attackButtonGesture.pointerId) return;
+      const dist = Math.hypot(event.clientX - attackButtonGesture.centerX, event.clientY - attackButtonGesture.centerY);
+      const shouldCancel = dist > 68;
+      if (shouldCancel !== attackButtonGesture.cancelled) {
+        attackButtonGesture.cancelled = shouldCancel;
+        attackButtonGesture.button?.classList.toggle("is-cancelling", shouldCancel);
+        if (shouldCancel) {
+          triggerTouchFeedback(event, 6);
+          showMobileActionToast("放開取消施放", { tone: "cancel", duration: 0 });
+        } else {
+          clearMobileActionToast();
+        }
+      }
+    }
+
     function handleAttackButtonUp(event, profile) {
       event.preventDefault();
       event.stopPropagation();
       if (GameUI.isLogoTransitionActive()) return;
       if (GameRuntimeState.attackButtonPointerId !== null && event.pointerId !== GameRuntimeState.attackButtonPointerId) return;
+      const wasCancelled = Boolean(attackButtonGesture?.cancelled);
       GameRuntimeState.attackButtonPointerId = null;
       if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+      clearAttackButtonGestureVisuals();
       releaseAttackButtonHighlight();
+      if (wasCancelled) {
+        GameRuntimeState.targetActive = false;
+        GameRender.requestPreviewDraw();
+        showMobileActionToast("已取消施放", { tone: "info", duration: 900 });
+        return;
+      }
       triggerTouchFeedback(event, 5);
       launchDirectPlayerAttack(profile);
     }
@@ -554,6 +596,9 @@ import { beginBoardAttackPointer, cancelBoardAttackPointer, cancelControlPadAtta
       if (GameRuntimeState.attackButtonPointerId !== null && event.pointerId !== GameRuntimeState.attackButtonPointerId) return;
       GameRuntimeState.attackButtonPointerId = null;
       if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+      clearAttackButtonGestureVisuals();
+      clearMobileActionToast();
+      GameRuntimeState.targetActive = false;
       setAttackButtonHighlight(null);
     }
 
@@ -588,6 +633,8 @@ import { beginBoardAttackPointer, cancelBoardAttackPointer, cancelControlPadAtta
 
     Dom.smallAttackButton.addEventListener("pointerdown", event => handleAttackButtonDown(event, "small"));
     Dom.bigAttackButton.addEventListener("pointerdown", event => handleAttackButtonDown(event, "big"));
+    Dom.smallAttackButton.addEventListener("pointermove", handleAttackButtonMove);
+    Dom.bigAttackButton.addEventListener("pointermove", handleAttackButtonMove);
     Dom.keyboardSmallAimButton.addEventListener("pointerdown", event => handleKeyboardAimButtonDown(event, "small"));
     Dom.keyboardBigAimButton.addEventListener("pointerdown", event => handleKeyboardAimButtonDown(event, "big"));
     Dom.smallAttackButton.addEventListener("pointerup", event => handleAttackButtonUp(event, "small"));
@@ -600,6 +647,27 @@ import { beginBoardAttackPointer, cancelBoardAttackPointer, cancelControlPadAtta
     Dom.keyboardBigAimButton.addEventListener("pointercancel", handleKeyboardAimButtonCancel);
     Dom.smallAttackButton.addEventListener("click", event => event.preventDefault());
     Dom.bigAttackButton.addEventListener("click", event => event.preventDefault());
+
+    function handleAttackButtonHoverEnter(event, profile) {
+      if (event.pointerType !== "mouse") return;
+      if (!GameRuntimeState.running || GameRuntimeState.paused || GameRuntimeState.gameOver || GameReplay.isPlaybackMode()) return;
+      if (GameRuntimeState.attackPointer || GameRuntimeState.attackButtonPointerId !== null) return;
+      previewDirectAttack(profile);
+    }
+
+    function handleAttackButtonHoverLeave(event) {
+      if (event.pointerType !== "mouse") return;
+      if (GameRuntimeState.attackPointer || GameRuntimeState.attackButtonPointerId !== null) return;
+      if (GameRuntimeState.targetActive) {
+        GameRuntimeState.targetActive = false;
+        GameRender.requestPreviewDraw();
+      }
+    }
+
+    Dom.smallAttackButton.addEventListener("pointerenter", event => handleAttackButtonHoverEnter(event, "small"));
+    Dom.bigAttackButton.addEventListener("pointerenter", event => handleAttackButtonHoverEnter(event, "big"));
+    Dom.smallAttackButton.addEventListener("pointerleave", handleAttackButtonHoverLeave);
+    Dom.bigAttackButton.addEventListener("pointerleave", handleAttackButtonHoverLeave);
     Dom.keyboardSmallAimButton.addEventListener("click", event => event.preventDefault());
     Dom.keyboardBigAimButton.addEventListener("click", event => event.preventDefault());
     Dom.targetModeSmallIndicator.addEventListener("pointerdown", event => remindKeyboardAttackTarget("small", event));
@@ -612,6 +680,7 @@ import { beginBoardAttackPointer, cancelBoardAttackPointer, cancelControlPadAtta
     });
     Dom.leftHandModeInput.addEventListener("change", () => setLeftHandMode(Dom.leftHandModeInput.checked));
     Dom.sfxMuteToggle.addEventListener("change", () => GameAudio.setMuted(Dom.sfxMuteToggle.checked));
+    Dom.hapticsToggle?.addEventListener("change", () => setHapticsEnabled(Dom.hapticsToggle.checked));
     Dom.lowPowerModeInput.addEventListener("change", () => setLowPowerPreference(Dom.lowPowerModeInput.checked));
     Dom.perfStatsToggle.addEventListener("change", () => setPerfStatsVisible(Dom.perfStatsToggle.checked));
     Dom.surrenderButton.addEventListener("click", surrenderGame);
@@ -1165,26 +1234,28 @@ import { beginBoardAttackPointer, cancelBoardAttackPointer, cancelControlPadAtta
     });
 
     Dom.joyZone.addEventListener("pointerdown", event => {
+      event.preventDefault();
       const dirButton = event.target.closest("[data-dir-button]");
-      if (dirButton) {
-        event.preventDefault();
-        triggerTouchFeedback(event, 7);
-        setDirection(Number(dirButton.dataset.dir), { feedbackEvent: event, feedbackStrength: 5 });
-        return;
-      }
-      if (!pointerNearMoveCenter(event)) {
-        return;
-      }
-      triggerTouchFeedback(event, 5);
       GameRuntimeState.movePointerId = event.pointerId;
       GameRuntimeState.movePointerStartedAt = performance.now();
       GameRuntimeState.movePointerStartX = event.clientX;
       GameRuntimeState.movePointerStartY = event.clientY;
       GameRuntimeState.movePointerMoved = false;
-      GameRuntimeState.moveStickEngaged = false;
-      Dom.joyZone.setPointerCapture(GameRuntimeState.movePointerId);
+      GameRuntimeState.moveStickEngaged = true;
       clearMoveStickHoldTimer();
-      GameRuntimeState.moveStickHoldTimer = setTimeout(() => engageMoveStick(event), 80);
+      Dom.joyZone.querySelector(".joystick")?.classList.add("locked");
+      try {
+        Dom.joyZone.setPointerCapture(GameRuntimeState.movePointerId);
+      } catch (error) {
+        // Window-level pointer listeners still track joystick movement.
+      }
+      if (dirButton) {
+        triggerTouchFeedback(event, 7);
+        setDirection(Number(dirButton.dataset.dir), { feedbackEvent: event, feedbackStrength: 5 });
+        return;
+      }
+      triggerTouchFeedback(event, 5);
+      moveStick(event);
     });
 
     Dom.joyZone.addEventListener("pointermove", event => {
@@ -1243,6 +1314,32 @@ import { beginBoardAttackPointer, cancelBoardAttackPointer, cancelControlPadAtta
     Dom.playArea.addEventListener("pointercancel", event => {
       if (cancelReplayBoardGesture(event)) return;
       cancelBoardAttackPointer(event);
+    });
+    Dom.canvas.addEventListener("pointermove", event => {
+      if (event.pointerType !== "mouse") return;
+      if (!GameRuntimeState.running || GameRuntimeState.paused || GameRuntimeState.gameOver || GameReplay.isPlaybackMode()) {
+        if (GameRuntimeState.hoverCell) {
+          GameRuntimeState.hoverCell = null;
+          GameRender.requestPreviewDraw();
+        }
+        return;
+      }
+      const nextCell = boardCellFromPointer(event);
+      const prevCell = GameRuntimeState.hoverCell;
+      if ((!nextCell && prevCell) || (nextCell && (!prevCell || prevCell.q !== nextCell.q || prevCell.r !== nextCell.r))) {
+        GameRuntimeState.hoverCell = nextCell;
+        GameRender.requestPreviewDraw();
+      }
+    });
+    Dom.canvas.addEventListener("pointerleave", () => {
+      if (!GameRuntimeState.hoverCell) return;
+      GameRuntimeState.hoverCell = null;
+      GameRender.requestPreviewDraw();
+    });
+    Dom.canvas.addEventListener("contextmenu", event => {
+      if (GameRuntimeState.running && !GameRuntimeState.paused && !GameRuntimeState.gameOver && !GameReplay.isPlaybackMode()) {
+        event.preventDefault();
+      }
     });
     window.addEventListener("pointermove", event => {
       if (moveReplayBoardGesture(event)) return;
@@ -1367,6 +1464,13 @@ import { beginBoardAttackPointer, cancelBoardAttackPointer, cancelControlPadAtta
       if (Dom.mobileInputQuery.matches) return;
       if (event.target && ["INPUT", "SELECT", "TEXTAREA"].includes(event.target.tagName)) return;
 
+      if ((event.key === "Escape" || event.key === "Esc") && GameRuntimeState.attackPointer) {
+        event.preventDefault();
+        cancelBoardAttackPointer(event);
+        showMobileActionToast("已取消施放", { tone: "info", duration: 900 });
+        return;
+      }
+
       const pressedKey = event.key === " " ? " " : event.key.toLowerCase();
       if (pressedKey === GameRuntimeState.keybinds.pause) {
         event.preventDefault();
@@ -1391,6 +1495,24 @@ import { beginBoardAttackPointer, cancelBoardAttackPointer, cancelControlPadAtta
       if (GameRuntimeState.keyToDir.has(pressedKey)) {
         event.preventDefault();
         setDirection(GameRuntimeState.keyToDir.get(pressedKey));
+        return;
+      }
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight" || event.key === "ArrowUp" || event.key === "ArrowDown") {
+        event.preventDefault();
+        const curDir = GameRuntimeState.dir;
+        const movingRightSide = curDir === 1 || curDir === 2 || curDir === 3;
+        let targetDir = null;
+        if (event.key === "ArrowLeft") targetDir = 5;
+        else if (event.key === "ArrowRight") targetDir = 2;
+        else if (event.key === "ArrowUp") targetDir = movingRightSide ? 1 : 0;
+        else if (event.key === "ArrowDown") targetDir = movingRightSide ? 3 : 4;
+        if (targetDir !== null) {
+          if (GameRuntimeState.snake.length >= 2 && (targetDir + 3) % 6 === curDir) {
+            if (event.key === "ArrowUp") targetDir = targetDir === 1 ? 0 : 1;
+            else if (event.key === "ArrowDown") targetDir = targetDir === 3 ? 4 : 3;
+          }
+          setDirection(targetDir);
+        }
         return;
       }
       if ((pressedKey === " " && GameRuntimeState.keybinds.pause !== " ") || (pressedKey === "q" && GameRuntimeState.keybinds.smallAttack !== "q" && GameRuntimeState.keybinds.bigAttack !== "q")) {
@@ -1579,12 +1701,16 @@ import { beginBoardAttackPointer, cancelBoardAttackPointer, cancelControlPadAtta
       setLeftHandMode(GameStorage.get("hexSnakeLeftHandMode") === "1");
       renderControlProfiles();
       Dom.sfxMuteToggle.checked = GameAudio.muted;
+      syncHapticsMode();
       syncLowPowerMode();
       setPerfStatsVisible(GamePresentationState.perfStatsVisible);
       updateAttackButtons();
       setMobileSheetTab("actions");
       resetGame();
       resize();
+      if (!Dom.mobileInputQuery.matches && !GameRender.isEffectComparisonMode()) {
+        setStatus("鍵盤 W/E/D/X/Z/A 或方向鍵移動，Q 小招、R 大招；滑鼠左鍵小招、右鍵或拖曳大招。");
+      }
       GameUI.renderIntroPortraits(false);
       Dom.overlay.classList.add("show");
       if (GameUI.shouldShowTutorial()) GameUI.showTutorial(0);

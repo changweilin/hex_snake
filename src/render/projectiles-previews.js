@@ -4,6 +4,7 @@ import { hexToRgba } from "./entities.js";
 import { drawElementAura, drawElementCellTextureWash, drawElementCircleTexture, drawElementMotifs, drawElementWake, drawFlameTongue, drawPathTextureTrail, drawPulseRing, effectVisualPlanFor, elementColorsFor, isUltimateVisualType, paletteColor, waveValue } from "./primitives.js";
 import { drawSmallCastFrame, drawSmallImpactFrame, drawSmallSkillIcon, drawSmallSkillTrail, drawUltimateImpactFrame } from "./small-skills.js";
 import { drawBuddhaPalmSeal, drawDarkGuKingTornado, drawDragonBigBurst, drawDragonSpiritRadiance, drawEnergyBeamBurst, drawFrostFreezeBurst, drawFrostMagicCircle, drawGhostFireBurn, drawLightningBetween, drawLobsterPalmUltimate, drawNuclearBloom, drawPoisonVortex, drawRadiationDust, drawRailgunLine, drawSandBurial, drawSandTornadoProjectile, drawSuperBlackHole, drawSwampForestBloom } from "./ultimate-effects.js";
+import { emitProjectileTrailParticle } from "./vfx-engine.js";
 
     function drawSmallProjectileHead(x, y, projectile, progress, character, angle = 0) {
       const element = elementColorsFor(character);
@@ -349,12 +350,24 @@ import { drawBuddhaPalmSeal, drawDarkGuKingTornado, drawDragonBigBurst, drawDrag
         } else {
           drawSmallSkillTrail(start, projectilePoint, progress, blastCharacter, 0.88);
         }
+        emitProjectileTrailParticle(projectilePoint.x, projectilePoint.y, blastCharacter, !isSmallProjectile, now);
         drawProjectileCore(projectilePoint.x, projectilePoint.y, projectile, progress, blastCharacter, travelAngle);
+
+        // Glowing animated landing zone warning ring
+        const landR = RenderState.cellSize * Math.max(0.58, (projectile.radius || 1) * (0.4 + progress * 0.25));
+        RenderDom.ctx.save();
+        RenderDom.ctx.globalCompositeOperation = "lighter";
         RenderDom.ctx.beginPath();
-        RenderDom.ctx.arc(end.x, end.y, RenderState.cellSize * Math.max(0.52, (projectile.radius || 1) * 0.32), 0, Math.PI * 2);
-        RenderDom.ctx.strokeStyle = hexToRgba(blastCharacter.line, 0.56);
-        RenderDom.ctx.lineWidth = Math.max(2, RenderState.cellSize * 0.055);
+        RenderDom.ctx.arc(end.x, end.y, landR, 0, Math.PI * 2);
+        RenderDom.ctx.strokeStyle = hexToRgba(blastCharacter.line, 0.45 + progress * 0.42);
+        RenderDom.ctx.lineWidth = Math.max(2, RenderState.cellSize * 0.062);
         RenderDom.ctx.stroke();
+        RenderDom.ctx.beginPath();
+        RenderDom.ctx.arc(end.x, end.y, landR * (1 - progress * 0.62), 0, Math.PI * 2);
+        RenderDom.ctx.strokeStyle = hexToRgba("#ffffff", 0.35 + progress * 0.35);
+        RenderDom.ctx.lineWidth = Math.max(1.2, RenderState.cellSize * 0.036);
+        RenderDom.ctx.stroke();
+        RenderDom.ctx.restore();
       });
     }
 
@@ -364,27 +377,84 @@ import { drawBuddhaPalmSeal, drawDarkGuKingTornado, drawDragonBigBurst, drawDrag
       return RenderState.attackPointer?.previewProfile || RenderState.selectedAttackProfile;
     }
 
-    function drawTarget() {
+    function drawTarget(now = performance.now()) {
+      if (
+        RenderState.hoverCell
+        && RenderState.running
+        && !RenderState.paused
+        && !RenderState.targetActive
+        && !RenderReplay.isPlaybackMode()
+      ) {
+        const hoverPos = RenderGame.axialToPixel(RenderState.hoverCell);
+        const hoverCtx = RenderDom.ctx;
+        const hoverPulse = 0.5 + 0.5 * Math.sin(now / 280);
+        hoverCtx.save();
+        RenderGame.hexPath(hoverPos.x, hoverPos.y, RenderState.cellSize * 0.9);
+        hoverCtx.fillStyle = `rgba(250, 204, 21, ${(0.06 + hoverPulse * 0.04).toFixed(3)})`;
+        hoverCtx.fill();
+        hoverCtx.strokeStyle = `rgba(253, 224, 71, ${(0.42 + hoverPulse * 0.2).toFixed(3)})`;
+        hoverCtx.lineWidth = 1.6;
+        hoverCtx.stroke();
+        hoverCtx.restore();
+      }
       if (RenderReplay.isPlaybackMode() && !RenderState.targetActive) return;
       if (!RenderState.targetCell || !RenderState.snake) return;
       const profile = activeAttackPreviewProfile();
       if (!RenderState.targetActive && !RenderUI.canAttack("player", profile)) return;
       if (profile === "big" && RenderUI.characterFor("player").id === "sandworm") return;
       const { x, y } = RenderGame.axialToPixel(RenderState.targetCell);
-      RenderDom.ctx.beginPath();
+      const canCast = RenderUI.canAttack("player", profile);
       const previewRadius = Math.max(1, RenderUI.blastRadius(RenderState.playerStock) + (profile === "small" ? -1 : 0));
-      RenderDom.ctx.arc(x, y, RenderState.cellSize * previewRadius * 1.52, 0, Math.PI * 2);
-      RenderDom.ctx.fillStyle = RenderUI.canAttack("player", profile) ? "rgba(245,158,11,0.1)" : "rgba(168,179,194,0.08)";
-      RenderDom.ctx.fill();
-      RenderDom.ctx.strokeStyle = RenderUI.canAttack("player", profile) ? "rgba(253,230,138,0.78)" : "rgba(168,179,194,0.36)";
-      RenderDom.ctx.lineWidth = 2;
-      RenderDom.ctx.setLineDash([6, 6]);
-      RenderDom.ctx.stroke();
-      RenderDom.ctx.setLineDash([]);
-      RenderGame.hexPath(x, y, RenderState.cellSize * 0.55);
-      RenderDom.ctx.strokeStyle = RenderConfig.colors.target;
-      RenderDom.ctx.lineWidth = 2;
-      RenderDom.ctx.stroke();
+      const r = RenderState.cellSize * previewRadius * 1.52;
+      const pulse = 0.5 + 0.5 * Math.sin(now / 320);
+      const rot = now / 1800;
+      const ctx = RenderDom.ctx;
+      const mainColor = canCast ? "#fde047" : "#94a3b8";
+      const fillBase = canCast ? "#f59e0b" : "#94a3b8";
+
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+
+      // Soft radial danger-zone fill
+      const areaGrad = ctx.createRadialGradient(x, y, r * 0.08, x, y, r);
+      areaGrad.addColorStop(0, hexToRgba(fillBase, canCast ? 0.18 + pulse * 0.08 : 0.08));
+      areaGrad.addColorStop(0.75, hexToRgba(fillBase, canCast ? 0.09 : 0.04));
+      areaGrad.addColorStop(1, hexToRgba(mainColor, canCast ? 0.24 : 0.08));
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = areaGrad;
+      ctx.fill();
+
+      // Rotating outer arcane aiming ring
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rot);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.strokeStyle = hexToRgba(mainColor, canCast ? 0.72 + pulse * 0.2 : 0.36);
+      ctx.lineWidth = Math.max(2, RenderState.cellSize * 0.065);
+      ctx.setLineDash([10, 8]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 4 cardinal lock-on ticks
+      for (let i = 0; i < 4; i += 1) {
+        const a = (Math.PI / 2) * i;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * (r * 0.86), Math.sin(a) * (r * 0.86));
+        ctx.lineTo(Math.cos(a) * (r * 1.08), Math.sin(a) * (r * 1.08));
+        ctx.strokeStyle = hexToRgba("#ffffff", canCast ? 0.78 : 0.35);
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Center pulsing hex reticle
+      RenderGame.hexPath(x, y, RenderState.cellSize * (0.56 + pulse * 0.08));
+      ctx.strokeStyle = RenderConfig.colors.target;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.restore();
     }
 
     function directionalPreviewState() {

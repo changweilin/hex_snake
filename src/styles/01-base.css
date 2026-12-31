@@ -432,21 +432,35 @@
       position: relative;
       width: 100%;
       min-width: 0;
-      height: 7px;
+      height: 8px;
       overflow: hidden;
       border-radius: 999px;
-      background: rgba(7, 10, 16, 0.62);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.36);
+      background: rgba(7, 10, 16, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.52);
+    }
+
+    .health-bar::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background: linear-gradient(90deg, rgba(254, 240, 138, 0.85), rgba(255, 255, 255, 0.95));
+      transform: scaleX(var(--health-ghost-ratio, var(--health-ratio, 1)));
+      transform-origin: left center;
+      transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
     }
 
     .health-bar-fill {
+      position: relative;
+      z-index: 1;
       display: block;
       width: 100%;
       height: 100%;
       border-radius: inherit;
-      background: linear-gradient(90deg, color-mix(in srgb, var(--health-color), black 12%), var(--health-color));
-      box-shadow: 0 0 10px color-mix(in srgb, var(--health-color), transparent 58%);
+      background: linear-gradient(90deg, color-mix(in srgb, var(--health-color), black 14%), var(--health-color) 72%, color-mix(in srgb, var(--health-color), white 24%));
+      box-shadow: 0 0 12px color-mix(in srgb, var(--health-color), transparent 52%);
       transform: scaleX(var(--health-ratio, 1));
       transform-origin: left center;
       transition: transform 140ms ease, background 140ms ease, box-shadow 140ms ease;
@@ -468,8 +482,37 @@
       color: var(--p2-color);
     }
 
+    .player-metric.is-hit {
+      animation: metric-hit-shake 240ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+    }
+
     .player-metric.is-low-health {
       --health-color: var(--danger);
+      border-color: rgba(239, 68, 68, 0.56);
+      box-shadow: 0 0 16px rgba(239, 68, 68, 0.24), inset 0 0 12px rgba(239, 68, 68, 0.12);
+      animation: low-health-pulse 1100ms ease-in-out infinite;
+    }
+
+    .player-metric.is-low-health .health-readout strong {
+      color: #fca5a5;
+      text-shadow: 0 0 10px rgba(239, 68, 68, 0.65);
+    }
+
+    .player-metric.is-critical-health {
+      animation: low-health-pulse 620ms ease-in-out infinite;
+      box-shadow: 0 0 22px rgba(239, 68, 68, 0.42), inset 0 0 16px rgba(239, 68, 68, 0.22);
+    }
+
+    @keyframes metric-hit-shake {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-3px); filter: brightness(1.35); }
+      45% { transform: translateX(3px); }
+      70% { transform: translateX(-2px); }
+    }
+
+    @keyframes low-health-pulse {
+      0%, 100% { border-color: rgba(239, 68, 68, 0.36); }
+      50% { border-color: rgba(252, 165, 165, 0.88); }
     }
 
     .player-speed {
@@ -538,11 +581,15 @@
     .canvas-wrap {
       position: relative;
       min-height: 360px;
-      border-radius: 8px;
-      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 12px;
+      border: 1px solid rgba(251, 191, 36, 0.22);
       overflow: hidden;
-      background: #111720;
-      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.02), 0 20px 80px rgba(0, 0, 0, 0.38);
+      background: #080c15;
+      box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.05),
+        inset 0 0 42px rgba(2, 6, 15, 0.72),
+        0 24px 86px rgba(0, 0, 0, 0.54),
+        0 0 36px rgba(245, 158, 11, 0.08);
       touch-action: none;
     }
 

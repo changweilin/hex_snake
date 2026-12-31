@@ -1463,4 +1463,382 @@
       border-color: rgba(255, 255, 255, 0.28);
     }
 
+    /* === Mobile Gamer Ergonomics: Action Toast, Cooldown Rings, Tactile Feedback === */
+    .mobile-action-toast {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      z-index: 28;
+      max-width: min(86%, 340px);
+      padding: 6px 13px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(15, 23, 38, 0.88);
+      color: #f8fafc;
+      font-size: 0.76rem;
+      font-weight: 800;
+      letter-spacing: 0.01em;
+      line-height: 1.25;
+      text-align: center;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: none;
+      backdrop-filter: blur(10px);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);
+      opacity: 0;
+      transform: translate(-50%, -8px) scale(0.96);
+      transition: opacity 150ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .mobile-action-toast.is-visible {
+      opacity: 1;
+      transform: translate(-50%, 0) scale(1);
+    }
+
+    .mobile-action-toast.is-ready {
+      border-color: rgba(251, 191, 36, 0.65);
+      background: linear-gradient(135deg, rgba(120, 53, 15, 0.92), rgba(30, 41, 59, 0.92));
+      color: #fef3c7;
+      box-shadow: 0 10px 28px rgba(245, 158, 11, 0.28);
+    }
+
+    .mobile-action-toast.is-warn {
+      border-color: rgba(248, 113, 113, 0.6);
+      background: linear-gradient(135deg, rgba(127, 29, 29, 0.92), rgba(30, 41, 59, 0.92));
+      color: #fee2e2;
+    }
+
+    .mobile-action-toast.is-cancel {
+      border-color: rgba(251, 113, 133, 0.75);
+      background: rgba(136, 19, 55, 0.92);
+      color: #ffe4e6;
+    }
+
+    .joystick-zone,
+    .attack-actions {
+      touch-action: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    .joystick.locked {
+      border-color: rgba(251, 191, 36, 0.85);
+      box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.2), inset 0 0 18px rgba(245, 158, 11, 0.14);
+      opacity: 1;
+    }
+
+    .attack-actions .attack-button {
+      overflow: hidden;
+      flex-direction: column;
+      gap: 1px;
+    }
+
+    .attack-btn-label {
+      position: relative;
+      z-index: 2;
+      line-height: 1.05;
+    }
+
+    .attack-btn-sub {
+      position: relative;
+      z-index: 2;
+      font-size: 0.54rem;
+      font-weight: 800;
+      line-height: 1;
+      opacity: 0.9;
+      font-variant-numeric: tabular-nums;
+      display: none;
+    }
+
+    .attack-actions .attack-button.is-cooling::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background: conic-gradient(
+        rgba(8, 12, 21, 0.74) calc(var(--cooldown-progress, 0) * 360deg),
+        transparent 0deg
+      );
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    .attack-actions .attack-button.is-blocked {
+      filter: saturate(0.32) brightness(0.76);
+      opacity: 0.78;
+    }
+
+    .attack-actions .attack-button.is-cooling {
+      filter: saturate(0.45) brightness(0.84);
+    }
+
+    .attack-actions .attack-button.is-cancelling {
+      border-color: #fb7185 !important;
+      background: rgba(159, 18, 57, 0.88) !important;
+      color: #ffe4e6 !important;
+      transform: scale(0.9) !important;
+      box-shadow: 0 0 0 4px rgba(251, 113, 133, 0.34) !important;
+    }
+
+    .attack-actions .attack-button.is-denied {
+      animation: button-denied-shake 260ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+    }
+
+    @keyframes button-denied-shake {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-5px); }
+      45% { transform: translateX(5px); }
+      70% { transform: translateX(-3px); }
+      88% { transform: translateX(2px); }
+    }
+
+    @keyframes ult-ready-pulse {
+      0%, 100% {
+        box-shadow: 0 8px 22px rgba(139, 92, 246, 0.36), 0 0 0 0 rgba(167, 139, 250, 0.45);
+      }
+      55% {
+        box-shadow: 0 10px 28px rgba(139, 92, 246, 0.56), 0 0 0 7px rgba(167, 139, 250, 0);
+      }
+    }
+
+    @media (hover: none), (pointer: coarse) {
+      .attack-actions {
+        gap: 14px;
+        min-height: 82px;
+      }
+
+      .attack-actions .attack-button,
+      .attack-actions .attack-button.secondary,
+      .attack-actions .attack-button[data-pad-pos="bottom"],
+      .attack-actions .attack-button[data-pad-pos="left"] {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 64px;
+        height: 64px;
+        font-size: 0.84rem;
+      }
+
+      .attack-actions #bigAttackButton {
+        width: 72px;
+        height: 72px;
+        font-size: 0.9rem;
+      }
+
+      .attack-btn-sub {
+        display: block;
+        margin-top: 2px;
+        font-size: 0.6rem;
+      }
+
+      .attack-actions #smallAttackButton.is-ready {
+        box-shadow: 0 8px 22px rgba(245, 158, 11, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.38);
+        border-color: rgba(254, 243, 199, 0.72);
+      }
+
+      .attack-actions #bigAttackButton.is-ready {
+        border-color: rgba(233, 213, 255, 0.85);
+        animation: ult-ready-pulse 1.8s ease-in-out infinite;
+      }
+    }
+
+    @media (max-width: 900px) {
+      .joystick {
+        width: clamp(96px, 22dvh, 124px);
+      }
+
+      .stick {
+        width: clamp(34px, 8dvh, 46px);
+      }
+    }
+
+    /* === Desktop Ergonomics: Keycap Badges, Quick Keybar & Precision Mouse Polish === */
+    .attack-btn-key {
+      display: none;
+    }
+
+    .desktop-keybar {
+      display: none;
+    }
+
+    @media (min-width: 901px) and (hover: hover) and (pointer: fine) {
+      .haptics-toggle-field {
+        display: none;
+      }
+
+      #game {
+        cursor: crosshair;
+      }
+
+      .attack-actions {
+        width: 144px;
+        height: 144px;
+      }
+
+      .attack-actions .attack-button {
+        overflow: visible;
+        width: 48px;
+        height: 48px;
+        font-size: 0.74rem;
+        font-weight: 800;
+        transition: transform 120ms ease, box-shadow 160ms ease, border-color 140ms ease, filter 150ms ease;
+      }
+
+      .attack-actions .attack-button.secondary {
+        width: 48px;
+      }
+
+      .attack-actions #smallAttackButton {
+        width: 52px;
+        height: 52px;
+        background: linear-gradient(145deg, #fbbf24 0%, #f59e0b 60%, #d97706 100%);
+        color: #111720;
+        border-color: rgba(254, 243, 199, 0.55);
+        box-shadow: 0 6px 16px rgba(245, 158, 11, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+      }
+
+      .attack-actions #bigAttackButton {
+        width: 52px;
+        height: 52px;
+        background: linear-gradient(145deg, #a78bfa 0%, #7c3aed 60%, #5b21b6 100%);
+        color: #f8fafc;
+        border-color: rgba(233, 213, 255, 0.55);
+        box-shadow: 0 6px 16px rgba(124, 58, 237, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+      }
+
+      .attack-actions #smallAttackButton.is-ready {
+        box-shadow: 0 8px 22px rgba(245, 158, 11, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+        border-color: rgba(254, 243, 199, 0.8);
+      }
+
+      .attack-actions #bigAttackButton.is-ready {
+        border-color: rgba(233, 213, 255, 0.9);
+        animation: ult-ready-pulse 1.8s ease-in-out infinite;
+      }
+
+      .attack-actions .attack-button:hover:not(:disabled) {
+        filter: brightness(1.08);
+      }
+
+      .attack-actions .attack-button[data-pad-pos="top"]:hover:not(:disabled),
+      .attack-actions .attack-button[data-pad-pos="bottom"]:hover:not(:disabled) {
+        transform: translateX(-50%) scale(1.06);
+      }
+
+      .attack-actions .attack-button[data-pad-pos="left"]:hover:not(:disabled),
+      .attack-actions .attack-button[data-pad-pos="right"]:hover:not(:disabled) {
+        transform: translateY(-50%) scale(1.06);
+      }
+
+      .attack-btn-sub {
+        display: block;
+        margin-top: 1px;
+        font-size: 0.52rem;
+      }
+
+      .attack-btn-key {
+        position: absolute;
+        top: -5px;
+        right: -5px;
+        z-index: 3;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 18px;
+        height: 18px;
+        padding: 0 4px;
+        border-radius: 5px;
+        border: 1px solid rgba(255, 255, 255, 0.28);
+        background: rgba(15, 23, 42, 0.94);
+        color: #f8fafc;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.62rem;
+        font-weight: 800;
+        line-height: 1;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+        pointer-events: none;
+      }
+
+      .desktop-keybar {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 5px;
+        margin-top: 8px;
+        padding-top: 8px;
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+      }
+
+      .desktop-keybar-item {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        min-width: 0;
+        padding: 4px 6px;
+        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        background: rgba(15, 23, 38, 0.58);
+        color: rgba(226, 232, 240, 0.84);
+        font-size: 0.66rem;
+        font-weight: 700;
+        line-height: 1.15;
+        transition: border-color 140ms ease, background 140ms ease, color 140ms ease, opacity 140ms ease;
+      }
+
+      .desktop-keybar-item span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .desktop-keybar-item kbd {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 20px;
+        height: 18px;
+        padding: 0 5px;
+        border-radius: 4px;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        border-bottom-width: 2px;
+        background: rgba(30, 41, 59, 0.92);
+        color: #f8fafc;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.62rem;
+        font-weight: 800;
+        line-height: 1;
+      }
+
+      .desktop-keybar-item[data-desktop-skill="small"].is-ready {
+        border-color: rgba(251, 191, 36, 0.5);
+        background: rgba(120, 53, 15, 0.34);
+        color: #fef3c7;
+      }
+
+      .desktop-keybar-item[data-desktop-skill="small"].is-ready kbd {
+        border-color: rgba(251, 191, 36, 0.68);
+        background: rgba(217, 119, 6, 0.88);
+        color: #111720;
+      }
+
+      .desktop-keybar-item[data-desktop-skill="big"].is-ready {
+        border-color: rgba(167, 139, 250, 0.58);
+        background: rgba(91, 33, 182, 0.36);
+        color: #ede9fe;
+      }
+
+      .desktop-keybar-item[data-desktop-skill="big"].is-ready kbd {
+        border-color: rgba(196, 181, 253, 0.72);
+        background: rgba(124, 58, 237, 0.92);
+        color: #f8fafc;
+      }
+
+      .desktop-keybar-item.is-cooling,
+      .desktop-keybar-item.is-blocked {
+        opacity: 0.56;
+      }
+    }
+
 

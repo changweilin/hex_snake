@@ -1,5 +1,5 @@
-import { Dom, GameAI, GameAudio, GameConfig, GameRender, GameReplay, GameRules, GameRuntimeState, GameUI } from "./context.js";
-import { attackResourceCostUnits, nextAttackId, recordDamageEvent, recordSkillCast, startGame, updateHud } from "./match-hud.js";
+import { Dom, GameAI, GameAudio, GameConfig, GamePlatform, GameRender, GameReplay, GameRules, GameRuntimeState, GameUI } from "./context.js";
+import { attackResourceCostUnits, isPlayerAutoControlActive, nextAttackId, recordDamageEvent, recordSkillCast, startGame, updateHud } from "./match-hud.js";
 import { canComputerTurn, canTurn, clearOwnerAbnormalStatus, hexDistance, isNetworkGuestActive, isOwnerDamageImmune, isOwnerSandwormArmored, sendNetworkInput } from "./network-session.js";
 import { axialToPixel, isInside, keyOf, triggerTouchFeedback } from "./settings-profiles.js";
 import { endGame, step } from "./simulation-input.js";
@@ -25,6 +25,15 @@ import { endGame, step } from "./simulation-input.js";
       Dom.hexDirButtons.forEach(button => button.classList.toggle("active", Number(button.dataset.dir) === direction));
     }
 
+    function triggerCombatHaptic(kind) {
+      if (GameReplay.isPlaybackMode() || isPlayerAutoControlActive()) return;
+      if (typeof GamePlatform.haptics?.pattern === "function") {
+        GamePlatform.haptics.pattern(kind);
+      } else {
+        GamePlatform.haptics?.vibrate?.(12);
+      }
+    }
+
     function setDirection(newDir, options = {}) {
       if (!Number.isInteger(newDir) || newDir < 0 || newDir > 5) return;
       if (isNetworkGuestActive()) {
@@ -37,9 +46,22 @@ import { endGame, step } from "./simulation-input.js";
       if (canTurn(newDir)) {
         const changed = GameRuntimeState.nextDir !== newDir;
         GameRuntimeState.nextDir = newDir;
+        GameRuntimeState.queuedDir = null;
         setDirectionButtonHighlight(newDir);
         if (changed) triggerTouchFeedback(options.feedbackEvent, options.feedbackStrength ?? 6);
         updateHud();
+        return;
+      }
+      // 1-step turn input buffer: allow rapid 2-turn hairpins (e.g. 180° U-turn across 2 ticks)
+      const pendingDir = GameRuntimeState.nextDir;
+      if (
+        pendingDir !== GameRuntimeState.dir
+        && newDir !== pendingDir
+        && (newDir + 3) % 6 !== pendingDir
+      ) {
+        const changed = GameRuntimeState.queuedDir !== newDir;
+        GameRuntimeState.queuedDir = newDir;
+        if (changed) triggerTouchFeedback(options.feedbackEvent, options.feedbackStrength ?? 5);
       }
     }
 
@@ -611,6 +633,9 @@ import { endGame, step } from "./simulation-input.js";
         GameRuntimeState.computerBombFlashUntil = now + 1200;
       }
       GameAudio.playCharacter(owner, isSmall ? "small" : "big");
+      if (!isSmall) {
+        GameRender.triggerUltimateCutin?.(owner, character, now);
+      }
       const poseDuration = isSmall
         ? stats.delay
         : scheduleCharacterBigAttack(owner, character, source, target, now, stock, stunChance, { ...options, vulnerabilityChance, hitStunChances, attackId });
@@ -723,14 +748,31 @@ import { endGame, step } from "./simulation-input.js";
       if (damage <= 0) return 0;
       if (isOwnerDamageImmune(owner, now)) return 0;
       const beforeHp = owner === "player" ? GameRuntimeState.playerHp : GameRuntimeState.computerHp;
-      const finalDamage = isOwnerVulnerable(owner) ? damage * 2 : damage;
-      if (isOwnerVulnerable(owner)) setOwnerVulnerable(owner, false);
+      const wasVulnerable = isOwnerVulnerable(owner);
+      const finalDamage = wasVulnerable ? damage * 2 : damage;
+      if (wasVulnerable) setOwnerVulnerable(owner, false);
       if (owner === "player") {
         GameRuntimeState.playerHp = Math.max(0, GameRuntimeState.playerHp - finalDamage);
       } else {
         GameRuntimeState.computerHp = Math.max(0, GameRuntimeState.computerHp - finalDamage);
       }
       recordDamageEvent(source, owner, finalDamage, now, beforeHp);
+      const isUltimate = source?.profile === "big";
+      const isKill = beforeHp > 0 && beforeHp - finalDamage <= 0;
+      GameRender.emitDamagePopup?.(owner, finalDamage, {
+        vulnerable: wasVulnerable,
+        isUltimate
+      }, now);
+      GameRender.triggerHitImpact?.({
+        isUltimate,
+        isCrit: wasVulnerable,
+        isKill
+      }, now);
+      if (owner === "computer" && source?.owner === "player") {
+        triggerCombatHaptic(isKill || isUltimate ? "hitBig" : wasVulnerable ? "crit" : "hitSmall");
+      } else if (owner === "player") {
+        triggerCombatHaptic(isKill || isUltimate ? "hitBig" : "hurt");
+      }
       return finalDamage;
     }
 
@@ -754,6 +796,7 @@ import { endGame, step } from "./simulation-input.js";
       if (owner === "player") {
         GameRuntimeState.playerStunUntil = Math.max(GameRuntimeState.playerStunUntil, stunUntil);
         GameRuntimeState.playerSlowUntil = Math.max(GameRuntimeState.playerSlowUntil, slowUntil);
+        triggerCombatHaptic("stun");
       } else {
         GameRuntimeState.computerStunUntil = Math.max(GameRuntimeState.computerStunUntil, stunUntil);
         GameRuntimeState.computerSlowUntil = Math.max(GameRuntimeState.computerSlowUntil, slowUntil);
@@ -803,6 +846,7 @@ import { endGame, step } from "./simulation-input.js";
         GameRuntimeState.playerStunUntil = Math.max(GameRuntimeState.playerStunUntil, stunUntil);
         GameRuntimeState.playerSlowUntil = Math.max(GameRuntimeState.playerSlowUntil, slowUntil);
         GameRuntimeState.playerCollisionParalysisMs += GameConfig.collisionStunMs * severity;
+        triggerCombatHaptic("collision");
         if (interrupted) GameUI.showStatusCallout(owner, severity > 1 ? "重度麻痺！招式中斷" : "麻痺！招式中斷", { interrupted });
         return GameRuntimeState.playerCollisionParalysisMs > GameConfig.maxCollisionParalysisMs;
       } else {
@@ -964,7 +1008,7 @@ import { endGame, step } from "./simulation-input.js";
       if (projectile.kind === "lobsterPalm") return {};
       if (projectile.kind === "lobsterPalmBurst") {
         const visualType = burstVisualType(projectile);
-        GameRuntimeState.blasts.push({
+        const blast = {
           kind: "circle",
           target: projectile.target,
           owner: projectile.owner,
@@ -973,13 +1017,15 @@ import { endGame, step } from "./simulation-input.js";
           hand: projectile.hand,
           startedAt: now,
           endAt: now + GameConfig.blastDurationMs * 1.25
-        });
+        };
+        GameRuntimeState.blasts.push(blast);
+        GameRender.emitBlastVfx?.(blast, characterForVisualType(projectile.owner, visualType), now);
         GameRender.triggerBoardShake(visualType, now);
         return { visualType };
       }
       if (projectile.kind === "lineHazardSetup") {
         const visualType = projectile.visualType || attackVisualType(projectile.owner, projectile.profile);
-        GameRuntimeState.blasts.push({
+        const blast = {
           kind: "line",
           lineCells: projectile.lineCells,
           excludedCells: projectile.excludedCells,
@@ -991,13 +1037,15 @@ import { endGame, step } from "./simulation-input.js";
           visualType,
           startedAt: now,
           endAt: now + GameConfig.blastDurationMs
-        });
+        };
+        GameRuntimeState.blasts.push(blast);
+        GameRender.emitBlastVfx?.(blast, characterForVisualType(projectile.owner, visualType), now);
         GameRender.triggerBoardShake(visualType, now);
         return { visualType };
       }
       if (projectile.kind === "line") {
         const visualType = projectile.visualType || attackVisualType(projectile.owner, projectile.profile);
-        GameRuntimeState.blasts.push({
+        const blast = {
           kind: "line",
           lineCells: projectile.lineCells,
           excludedCells: projectile.excludedCells,
@@ -1009,7 +1057,9 @@ import { endGame, step } from "./simulation-input.js";
           visualType,
           startedAt: now,
           endAt: now + GameConfig.blastDurationMs
-        });
+        };
+        GameRuntimeState.blasts.push(blast);
+        GameRender.emitBlastVfx?.(blast, characterForVisualType(projectile.owner, visualType), now);
         GameRender.triggerBoardShake(visualType, now);
         return { visualType };
       }
@@ -1021,7 +1071,7 @@ import { endGame, step } from "./simulation-input.js";
       const explosionTarget = projectile.explosionTarget || projectile.target;
       const explosionRadius = projectile.radius || GameConfig.baseBlastHexRadius;
       const visualType = projectile.visualType || attackVisualType(projectile.owner, projectile.profile);
-      GameRuntimeState.blasts.push({
+      const blast = {
         kind: "circle",
         target: explosionTarget,
         owner: projectile.owner,
@@ -1030,7 +1080,9 @@ import { endGame, step } from "./simulation-input.js";
         hand: projectile.hand,
         startedAt: now,
         endAt: now + GameConfig.blastDurationMs
-      });
+      };
+      GameRuntimeState.blasts.push(blast);
+      GameRender.emitBlastVfx?.(blast, characterForVisualType(projectile.owner, visualType), now);
       GameRender.triggerBoardShake(visualType, now);
       if (projectile.kind === "headCircle" && projectile.radiationDurationMs) {
         GameRuntimeState.hazards.push({

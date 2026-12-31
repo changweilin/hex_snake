@@ -63,6 +63,7 @@ import { loop, updateTargetModeIndicator } from "./simulation-input.js";
 
     function resetGame() {
       clearGameOverSettlementTimer();
+      GameRender.resetVfx?.();
       GameUI.renderWinnerPortrait(null);
       setResultHighlights([]);
       Object.values(GameRuntimeState.portraitPoseTimers).forEach(clearTimeout);
@@ -76,7 +77,12 @@ import { loop, updateTargetModeIndicator } from "./simulation-input.js";
       const offset = Math.min(2, Math.max(1, GameRuntimeState.radius - 3));
       GameRuntimeState.dir = 0;
       GameRuntimeState.nextDir = 0;
+      GameRuntimeState.queuedDir = null;
+      GameRuntimeState.hoverCell = null;
       GameRuntimeState.computerDir = 3;
+      lastAttackButtonReadyState.small = false;
+      lastAttackButtonReadyState.big = false;
+      clearMobileActionToast();
       const startLength = GameRuntimeState.gmMode ? GameRuntimeState.initialLength : GameConfig.defaultSettings.initialLength;
       GameRuntimeState.snake = createStartingSnake({ q: -offset, r: offset }, GameRuntimeState.dir, startLength);
       GameRuntimeState.computerSnake = createStartingSnake({ q: offset, r: -offset }, GameRuntimeState.computerDir, startLength);
@@ -821,23 +827,130 @@ import { loop, updateTargetModeIndicator } from "./simulation-input.js";
       });
     }
 
+    const healthBarLastRatio = { player: 1, computer: 1 };
+    const healthBarHitTimers = { player: 0, computer: 0 };
+
     function updateHealthBar(owner, hp, maxHp) {
       const bar = owner === "player" ? Dom.playerHealthBar : Dom.computerHealthBar;
       if (!bar) return;
       const safeMax = Math.max(1, maxHp);
       const safeHp = Math.max(0, Math.min(safeMax, hp));
       const ratio = safeHp / safeMax;
+      const prevRatio = healthBarLastRatio[owner] ?? 1;
+      const metric = bar.closest(".player-metric");
+
+      if (ratio < prevRatio - 0.005) {
+        bar.style.setProperty("--health-ghost-ratio", prevRatio.toFixed(4));
+        if (metric) {
+          metric.classList.remove("is-hit");
+          void metric.offsetWidth;
+          metric.classList.add("is-hit");
+          clearTimeout(healthBarHitTimers[owner]);
+          healthBarHitTimers[owner] = setTimeout(() => {
+            metric.classList.remove("is-hit");
+          }, 260);
+        }
+        requestAnimationFrame(() => {
+          bar.style.setProperty("--health-ghost-ratio", ratio.toFixed(4));
+        });
+      } else if (ratio > prevRatio) {
+        bar.style.setProperty("--health-ghost-ratio", ratio.toFixed(4));
+      }
+      healthBarLastRatio[owner] = ratio;
+
       bar.style.setProperty("--health-ratio", ratio.toFixed(4));
       bar.setAttribute("aria-valuenow", String(Math.ceil(safeHp)));
       bar.setAttribute("aria-valuemax", String(safeMax));
       bar.setAttribute("aria-valuetext", `${Math.ceil(safeHp)}/${safeMax}`);
-      bar.closest(".player-metric")?.classList.toggle("is-low-health", ratio <= 0.3);
+      metric?.classList.toggle("is-low-health", ratio <= 0.3 && ratio > 0);
+      metric?.classList.toggle("is-critical-health", ratio <= 0.16 && ratio > 0);
     }
 
     function cooldownTimerText(remainingMs) {
       if (remainingMs <= 0) return "0";
       const seconds = remainingMs / 1000;
       return seconds >= 10 ? String(Math.ceil(seconds)) : seconds.toFixed(1);
+    }
+
+    const lastAttackButtonReadyState = { small: false, big: false };
+    let mobileActionToastTimer = null;
+
+    function clearMobileActionToast() {
+      if (mobileActionToastTimer) {
+        clearTimeout(mobileActionToastTimer);
+        mobileActionToastTimer = null;
+      }
+      if (!Dom.mobileActionToast) return;
+      Dom.mobileActionToast.hidden = true;
+      Dom.mobileActionToast.classList.remove("is-visible", "is-ready", "is-warn", "is-hit", "is-cancel");
+    }
+
+    function showMobileActionToast(text, options = {}) {
+      const toast = Dom.mobileActionToast;
+      if (!toast || !text) return;
+      const tone = options.tone || "info";
+      const duration = options.duration ?? 1750;
+      toast.textContent = text;
+      toast.hidden = false;
+      toast.classList.remove("is-ready", "is-warn", "is-hit", "is-cancel");
+      if (tone === "ready" || tone === "warn" || tone === "hit" || tone === "cancel") {
+        toast.classList.add(`is-${tone}`);
+      }
+      toast.classList.add("is-visible");
+      if (mobileActionToastTimer) clearTimeout(mobileActionToastTimer);
+      if (duration > 0) {
+        mobileActionToastTimer = setTimeout(() => {
+          mobileActionToastTimer = null;
+          toast.classList.remove("is-visible");
+          setTimeout(() => {
+            if (!toast.classList.contains("is-visible")) toast.hidden = true;
+          }, 180);
+        }, duration);
+      }
+    }
+
+    function syncTouchAttackButton(profile, cooling, available, remainingMs, text) {
+      const button = profile === "big" ? Dom.bigAttackButton : Dom.smallAttackButton;
+      const subEl = profile === "big" ? Dom.bigAttackSub : Dom.smallAttackSub;
+      if (!button) return;
+      const ready = !cooling && available;
+      button.classList.toggle("is-cooling", cooling);
+      button.classList.toggle("is-ready", ready);
+      button.classList.toggle("is-blocked", !cooling && !available);
+      const desktopChip = Dom.desktopKeybar?.querySelector(`[data-desktop-skill="${profile}"]`);
+      if (desktopChip) {
+        desktopChip.classList.toggle("is-cooling", cooling);
+        desktopChip.classList.toggle("is-ready", ready);
+        desktopChip.classList.toggle("is-blocked", !cooling && !available);
+      }
+      const totalCooldownMs = Math.max(1, GameUI.attackCooldownMs?.(profile) || (profile === "big" ? (GameConfig.bigAttackCooldownMs || 6000) : (GameConfig.smallAttackCooldownMs || 2500)));
+      const progress = cooling ? Math.max(0, Math.min(1, remainingMs / totalCooldownMs)) : 0;
+      button.style.setProperty("--cooldown-progress", progress.toFixed(4));
+      if (subEl) {
+        if (cooling) {
+          subEl.textContent = `${text}s`;
+        } else if (ready) {
+          subEl.textContent = "就緒";
+        } else {
+          const bombCost = GameUI.attackBombCost(profile);
+          const hasBombs = GameUI.ammoFor("player") >= bombCost;
+          subEl.textContent = hasBombs ? "缺料" : "缺彈";
+        }
+      }
+      if (
+        profile === "big"
+        && ready
+        && !lastAttackButtonReadyState.big
+        && GameRuntimeState.running
+        && !GameRuntimeState.paused
+        && !GameRuntimeState.gameOver
+        && !GameReplay.isPlaybackMode()
+        && !isPlayerAutoControlActive()
+      ) {
+        GamePlatform.haptics?.pattern?.("bombReady");
+        showMobileActionToast("大招就緒！點大招或拖曳棋盤施放", { tone: "ready", duration: 2100 });
+      }
+      lastAttackButtonReadyState[profile] = ready;
     }
 
     function updateCooldownIndicator(profile = "small", indicator = null, valueEl = null, now = performance.now()) {
@@ -851,6 +964,7 @@ import { loop, updateTargetModeIndicator } from "./simulation-input.js";
       indicator.classList.toggle("is-cooling", cooling);
       indicator.classList.toggle("is-ready", !cooling && available);
       indicator.classList.toggle("is-blocked", !cooling && !available);
+      syncTouchAttackButton(profile, cooling, available, remainingMs, text);
       const title = cooling
         ? `${label}冷卻 ${text} 秒`
         : available
@@ -915,8 +1029,22 @@ import { loop, updateTargetModeIndicator } from "./simulation-input.js";
       GameReplay.recordSnapshot(now);
     }
 
-    function setStatus(text) {
+    function setStatus(text, options = {}) {
       Dom.statusEl.textContent = text;
+      if (
+        options.toast !== false
+        && text
+        && GameRuntimeState.running
+        && !GameRuntimeState.gameOver
+        && !GameReplay.isPlaybackMode()
+        && !isPlayerAutoControlActive()
+      ) {
+        const tone = options.tone
+          || (/失敗|不足|冷卻|麻痺|暈眩|中斷/.test(text) ? "warn"
+            : /就緒|發動/.test(text) ? "ready"
+              : "info");
+        showMobileActionToast(text, { tone, duration: options.duration ?? 1750 });
+      }
     }
 
     function setMobileSheetTab(tab = "actions") {
@@ -1004,6 +1132,7 @@ export {
   beginStartLogoCountdown,
   buildResultShareData,
   canRestartAfterGameOver,
+  clearMobileActionToast,
   cooldownTimerText,
   copyCurrentResult,
   copyCurrentResultFromControl,
@@ -1056,6 +1185,7 @@ export {
   setResultHighlights,
   setStatus,
   shareCurrentResult,
+  showMobileActionToast,
   skillCountTotal,
   skipLogoTransition,
   startDailyChallenge,

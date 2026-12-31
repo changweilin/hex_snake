@@ -347,6 +347,19 @@ import { updateTargetModeIndicator } from "./simulation-input.js";
       document.querySelector("#bigAttackKey").value = keyLabel(GameRuntimeState.keybinds.bigAttack);
       document.querySelector("#pauseKey").value = keyLabel(GameRuntimeState.keybinds.pause);
       document.querySelector("#surrenderKey").value = keyLabel(GameRuntimeState.keybinds.surrender);
+      const smallKeyText = keyLabel(GameRuntimeState.keybinds.smallAttack);
+      const bigKeyText = keyLabel(GameRuntimeState.keybinds.bigAttack);
+      const pauseKeyText = keyLabel(GameRuntimeState.keybinds.pause);
+      if (Dom.smallAttackKeyBadge) Dom.smallAttackKeyBadge.textContent = smallKeyText;
+      if (Dom.bigAttackKeyBadge) Dom.bigAttackKeyBadge.textContent = bigKeyText;
+      if (Dom.smallAttackButton) Dom.smallAttackButton.title = `施放小招（${smallKeyText} / 棋盤左鍵）`;
+      if (Dom.bigAttackButton) Dom.bigAttackButton.title = `施放大招（${bigKeyText} / 棋盤右鍵或拖曳）`;
+      Dom.desktopKeybar?.querySelectorAll("[data-keybind-label]").forEach(el => {
+        const slot = el.dataset.keybindLabel;
+        if (slot === "smallAttack") el.textContent = smallKeyText;
+        else if (slot === "bigAttack") el.textContent = bigKeyText;
+        else if (slot === "pause") el.textContent = pauseKeyText;
+      });
       document.querySelectorAll("[data-keybind-dir]").forEach(input => {
         input.value = keyLabel(GameRuntimeState.keybinds.directions[Number(input.dataset.keybindDir)]);
       });
@@ -394,6 +407,28 @@ import { updateTargetModeIndicator } from "./simulation-input.js";
     function flashAttackButton(profile, delayMs = 120) {
       setAttackButtonHighlight(profile);
       releaseAttackButtonHighlight(delayMs);
+    }
+
+    function flashAttackButtonDenied(profile) {
+      const button = profile === "big" ? Dom.bigAttackButton : Dom.smallAttackButton;
+      if (!button) return;
+      button.classList.remove("is-denied");
+      void button.offsetWidth;
+      button.classList.add("is-denied");
+      setTimeout(() => button.classList.remove("is-denied"), 280);
+    }
+
+    function syncHapticsMode() {
+      const enabled = GamePlatform.haptics?.isEnabled ? GamePlatform.haptics.isEnabled() : true;
+      if (Dom.hapticsToggle) Dom.hapticsToggle.checked = enabled;
+      return enabled;
+    }
+
+    function setHapticsEnabled(enabled) {
+      const next = GamePlatform.haptics?.setEnabled ? GamePlatform.haptics.setEnabled(Boolean(enabled)) : Boolean(enabled);
+      syncHapticsMode();
+      if (next) GamePlatform.haptics?.pattern?.("tap");
+      return next;
     }
 
     function updateAttackButtons() {
@@ -856,6 +891,7 @@ export {
   setGmMode,
   setGmSettingsLocked,
   setGridSize,
+  setHapticsEnabled,
   setInitialBombs,
   setInitialEnergy,
   setInitialLength,
@@ -870,7 +906,9 @@ export {
   skillTrainingResourceRefillMs,
   stableVariantIndex,
   syncCharacterInputs,
+  syncHapticsMode,
   syncLowPowerMode,
+  flashAttackButtonDenied,
   triggerTouchFeedback,
   uniqueControlProfileName,
   updateAttackButtons,

@@ -562,21 +562,48 @@ import { drawDustCloud, drawFeatherShape, drawLightningBetween } from "./ultimat
     }
 
     function drawPulseRing(x, y, radiusPx, progress, fill, stroke, lineScale = 1) {
-      const alpha = 1 - progress;
-      RenderDom.ctx.save();
-      RenderDom.ctx.beginPath();
-      RenderDom.ctx.arc(x, y, radiusPx * (0.55 + progress * 0.45), 0, Math.PI * 2);
-      RenderDom.ctx.fillStyle = hexToRgba(fill, 0.24 * alpha);
-      RenderDom.ctx.fill();
-      RenderDom.ctx.strokeStyle = hexToRgba(stroke, 0.96 * alpha);
-      RenderDom.ctx.lineWidth = Math.max(2, RenderState.cellSize * 0.105 * lineScale);
-      RenderDom.ctx.stroke();
-      RenderDom.ctx.beginPath();
-      RenderDom.ctx.arc(x, y, radiusPx * (0.28 + progress * 0.28), 0, Math.PI * 2);
-      RenderDom.ctx.strokeStyle = hexToRgba("#ffffff", 0.4 * alpha);
-      RenderDom.ctx.lineWidth = Math.max(1, RenderState.cellSize * 0.04 * lineScale);
-      RenderDom.ctx.stroke();
-      RenderDom.ctx.restore();
+      const alpha = Math.pow(Math.max(0, 1 - progress), 1.15);
+      const easeR = radiusPx * (0.48 + (1 - Math.pow(1 - progress, 1.8)) * 0.56);
+      const ctx = RenderDom.ctx;
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+
+      // Soft radial shockwave fill
+      const ringGrad = ctx.createRadialGradient(x, y, easeR * 0.52, x, y, easeR);
+      ringGrad.addColorStop(0, hexToRgba(fill, 0));
+      ringGrad.addColorStop(0.78, hexToRgba(fill, 0.2 * alpha));
+      ringGrad.addColorStop(1, hexToRgba(stroke, 0.36 * alpha));
+      ctx.beginPath();
+      ctx.arc(x, y, easeR, 0, Math.PI * 2);
+      ctx.fillStyle = ringGrad;
+      ctx.fill();
+
+      // Outer bloom ring
+      ctx.beginPath();
+      ctx.arc(x, y, easeR, 0, Math.PI * 2);
+      ctx.strokeStyle = hexToRgba(stroke, 0.38 * alpha);
+      ctx.lineWidth = Math.max(4, RenderState.cellSize * 0.19 * lineScale);
+      ctx.stroke();
+
+      // Crisp main ring
+      ctx.strokeStyle = hexToRgba(stroke, 0.96 * alpha);
+      ctx.lineWidth = Math.max(2, RenderState.cellSize * 0.095 * lineScale);
+      ctx.stroke();
+
+      // Incandescent inner shockwave thread
+      ctx.beginPath();
+      ctx.arc(x, y, easeR * 0.94, 0, Math.PI * 2);
+      ctx.strokeStyle = hexToRgba("#ffffff", 0.68 * alpha);
+      ctx.lineWidth = Math.max(1, RenderState.cellSize * 0.036 * lineScale);
+      ctx.stroke();
+
+      // Inner secondary ripple
+      ctx.beginPath();
+      ctx.arc(x, y, radiusPx * (0.26 + progress * 0.32), 0, Math.PI * 2);
+      ctx.strokeStyle = hexToRgba("#ffffff", 0.42 * alpha);
+      ctx.lineWidth = Math.max(1, RenderState.cellSize * 0.038 * lineScale);
+      ctx.stroke();
+      ctx.restore();
     }
 
     function isUltimateVisualType(type = "") {

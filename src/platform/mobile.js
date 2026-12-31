@@ -113,6 +113,7 @@ const HexSnakeStorage = (() => {
 
 const HexSnakePlatform = (() => {
   const lowPowerPreferenceKey = "hexSnakeLowPowerMode";
+  const hapticsPreferenceKey = "hexSnakeHapticsEnabled";
   const pauseCallbacks = new Set();
   const resumeCallbacks = new Set();
   const backButtonCallbacks = new Set();
@@ -272,6 +273,35 @@ const HexSnakePlatform = (() => {
     return false;
   }
 
+  const hapticPatterns = Object.freeze({
+    tap: [8],
+    turn: [5],
+    eat: [10],
+    bombReady: [12, 36, 18],
+    castSmall: [12],
+    castBig: [14, 30, 24],
+    hitSmall: [14, 24, 10],
+    hitBig: [26, 36, 36, 28, 18],
+    crit: [22, 26, 32],
+    hurt: [20, 30, 24],
+    stun: [18, 28, 18, 28, 14],
+    collision: [18, 28, 18, 28, 14],
+    error: [10, 26, 10],
+    cancel: [6],
+    victory: [14, 35, 18, 35, 32],
+    defeat: [35, 50, 22]
+  });
+
+  function isHapticsEnabled() {
+    const preference = HexSnakeStorage.get(hapticsPreferenceKey);
+    return preference !== "0";
+  }
+
+  function setHapticsEnabled(enabled) {
+    HexSnakeStorage.set(hapticsPreferenceKey, enabled ? "1" : "0");
+    return isHapticsEnabled();
+  }
+
   function hapticStyle(strength) {
     if (strength >= 16) return "HEAVY";
     if (strength >= 10) return "MEDIUM";
@@ -279,14 +309,36 @@ const HexSnakePlatform = (() => {
   }
 
   function browserVibrate(strength = 8) {
-    if (!navigator.vibrate) return false;
-    navigator.vibrate(strength);
-    return true;
+    if (!isHapticsEnabled() || !navigator.vibrate) return false;
+    try {
+      navigator.vibrate(strength);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   function nativeVibrate(strength = 8) {
+    if (!isHapticsEnabled()) return false;
     const haptics = plugin("Haptics");
     if (!haptics) return browserVibrate(strength);
+    if (Array.isArray(strength)) {
+      let delayMs = 0;
+      let fired = false;
+      strength.forEach((duration, index) => {
+        const ms = Math.max(0, Number(duration) || 0);
+        if (index % 2 === 0 && ms > 0) {
+          fired = true;
+          if (delayMs === 0) {
+            nativeVibrate(ms);
+          } else {
+            setTimeout(() => nativeVibrate(ms), delayMs);
+          }
+        }
+        delayMs += ms;
+      });
+      return fired;
+    }
     try {
       if (haptics.impact) {
         haptics.impact({ style: hapticStyle(strength) }).catch(error => {
@@ -306,6 +358,23 @@ const HexSnakePlatform = (() => {
     return browserVibrate(strength);
   }
 
+  function nativePattern(kind = "tap") {
+    if (!isHapticsEnabled()) return false;
+    const haptics = plugin("Haptics");
+    if (haptics?.notification && (kind === "victory" || kind === "error" || kind === "stun" || kind === "collision")) {
+      const type = kind === "victory" ? "SUCCESS" : kind === "error" ? "ERROR" : "WARNING";
+      try {
+        haptics.notification({ type }).catch(() => {
+          nativeVibrate(hapticPatterns[kind] || hapticPatterns.tap);
+        });
+        return true;
+      } catch {
+        // Fall through to impact sequence
+      }
+    }
+    return nativeVibrate(hapticPatterns[kind] || hapticPatterns.tap);
+  }
+
   return Object.freeze({
     kind: "mobile",
     storage: HexSnakeStorage,
@@ -315,7 +384,10 @@ const HexSnakePlatform = (() => {
       plugin
     }),
     haptics: Object.freeze({
-      vibrate: nativeVibrate
+      vibrate: nativeVibrate,
+      pattern: nativePattern,
+      isEnabled: isHapticsEnabled,
+      setEnabled: setHapticsEnabled
     }),
     lifecycle: Object.freeze({
       isPaused() {

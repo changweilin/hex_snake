@@ -10,22 +10,41 @@ import { drawHexBurst } from "./small-skills.js";
       const length = Math.hypot(dx, dy) || 1;
       const nx = -dy / length;
       const ny = dx / length;
-      RenderDom.ctx.save();
-      RenderDom.ctx.beginPath();
+      const ctx = RenderDom.ctx;
+      const pts = [];
       for (let i = 0; i <= segments; i += 1) {
         const t = i / segments;
         const jitter = (i === 0 || i === segments) ? 0 : Math.sin((progress * 8 + i * 1.7) * Math.PI) * RenderState.cellSize * 0.18;
-        const px = start.x + dx * t + nx * jitter;
-        const py = start.y + dy * t + ny * jitter;
-        if (i === 0) RenderDom.ctx.moveTo(px, py);
-        else RenderDom.ctx.lineTo(px, py);
+        pts.push({
+          x: start.x + dx * t + nx * jitter,
+          y: start.y + dy * t + ny * jitter
+        });
       }
-      RenderDom.ctx.strokeStyle = hexToRgba(color, 0.96);
-      RenderDom.ctx.lineWidth = Math.max(1.8, RenderState.cellSize * 0.075 * widthScale);
-      RenderDom.ctx.lineCap = "round";
-      RenderDom.ctx.lineJoin = "round";
-      RenderDom.ctx.stroke();
-      RenderDom.ctx.restore();
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+
+      // Pass 1: Wide elemental plasma bloom
+      ctx.beginPath();
+      for (let i = 0; i < pts.length; i += 1) {
+        if (i === 0) ctx.moveTo(pts[i].x, pts[i].y);
+        else ctx.lineTo(pts[i].x, pts[i].y);
+      }
+      ctx.strokeStyle = hexToRgba(color, 0.42);
+      ctx.lineWidth = Math.max(3.6, RenderState.cellSize * 0.16 * widthScale);
+      ctx.stroke();
+
+      // Pass 2: Saturated electric body
+      ctx.strokeStyle = hexToRgba(color, 0.96);
+      ctx.lineWidth = Math.max(1.8, RenderState.cellSize * 0.075 * widthScale);
+      ctx.stroke();
+
+      // Pass 3: Razor-sharp white-hot plasma core
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.92)";
+      ctx.lineWidth = Math.max(0.9, RenderState.cellSize * 0.03 * widthScale);
+      ctx.stroke();
+      ctx.restore();
     }
 
     function drawFeatherShape(x, y, size, angle, color, line, alpha = 1) {

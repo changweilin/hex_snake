@@ -76,6 +76,7 @@ const HexSnakeStorage = (() => {
 
 const HexSnakePlatform = (() => {
   const lowPowerPreferenceKey = "hexSnakeLowPowerMode";
+  const hapticsPreferenceKey = "hexSnakeHapticsEnabled";
   const pauseCallbacks = new Set();
   const resumeCallbacks = new Set();
   const backButtonCallbacks = new Set();
@@ -156,15 +157,55 @@ const HexSnakePlatform = (() => {
     return false;
   }
 
+  const hapticPatterns = Object.freeze({
+    tap: [8],
+    turn: [5],
+    eat: [10],
+    bombReady: [12, 36, 18],
+    castSmall: [12],
+    castBig: [14, 30, 24],
+    hitSmall: [14, 24, 10],
+    hitBig: [26, 36, 36, 28, 18],
+    crit: [22, 26, 32],
+    hurt: [20, 30, 24],
+    stun: [18, 28, 18, 28, 14],
+    collision: [18, 28, 18, 28, 14],
+    error: [10, 26, 10],
+    cancel: [6],
+    victory: [14, 35, 18, 35, 32],
+    defeat: [35, 50, 22]
+  });
+
+  function isHapticsEnabled() {
+    const preference = HexSnakeStorage.get(hapticsPreferenceKey);
+    return preference !== "0";
+  }
+
+  function setHapticsEnabled(enabled) {
+    HexSnakeStorage.set(hapticsPreferenceKey, enabled ? "1" : "0");
+    return isHapticsEnabled();
+  }
+
+  function vibrateWeb(strength = 8) {
+    if (!isHapticsEnabled() || !navigator.vibrate) return false;
+    try {
+      navigator.vibrate(strength);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   return Object.freeze({
     kind: "web",
     storage: HexSnakeStorage,
     haptics: Object.freeze({
-      vibrate(strength = 8) {
-        if (!navigator.vibrate) return false;
-        navigator.vibrate(strength);
-        return true;
-      }
+      vibrate: vibrateWeb,
+      pattern(kind = "tap") {
+        return vibrateWeb(hapticPatterns[kind] || hapticPatterns.tap);
+      },
+      isEnabled: isHapticsEnabled,
+      setEnabled: setHapticsEnabled
     }),
     lifecycle: Object.freeze({
       isPaused() {

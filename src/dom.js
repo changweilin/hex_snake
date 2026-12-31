@@ -4,6 +4,7 @@
     const perfOverlay = document.querySelector("#perfOverlay");
     const perfFps = document.querySelector("#perfFps");
     const perfFrameMs = document.querySelector("#perfFrameMs");
+    const mobileActionToast = document.querySelector("#mobileActionToast");
     const targetModeSmallIndicator = document.querySelector("#targetModeSmallIndicator");
     const targetModeBigIndicator = document.querySelector("#targetModeBigIndicator");
     const targetModeSmallIcon = document.querySelector("#targetModeSmallIcon");
@@ -91,10 +92,16 @@
     const controlRow = document.querySelector("#controlRow");
     const smallAttackButton = document.querySelector("#smallAttackButton");
     const bigAttackButton = document.querySelector("#bigAttackButton");
+    const smallAttackSub = document.querySelector("#smallAttackSub");
+    const bigAttackSub = document.querySelector("#bigAttackSub");
+    const smallAttackKeyBadge = document.querySelector("#smallAttackKeyBadge");
+    const bigAttackKeyBadge = document.querySelector("#bigAttackKeyBadge");
+    const desktopKeybar = document.querySelector("#desktopKeybar");
     const keyboardSmallAimButton = document.querySelector("#keyboardSmallAimButton");
     const keyboardBigAimButton = document.querySelector("#keyboardBigAimButton");
     const leftHandModeInput = document.querySelector("#leftHandMode");
     const sfxMuteToggle = document.querySelector("#sfxMuteToggle");
+    const hapticsToggle = document.querySelector("#hapticsToggle");
     const lowPowerModeInput = document.querySelector("#lowPowerMode");
     const perfStatsToggle = document.querySelector("#perfStatsToggle");
     const surrenderButton = document.querySelector("#surrenderButton");
@@ -167,6 +174,7 @@
       perfOverlay,
       perfFps,
       perfFrameMs,
+      mobileActionToast,
       targetModeSmallIndicator,
       targetModeBigIndicator,
       targetModeSmallIcon,
@@ -254,10 +262,16 @@
       controlRow,
       smallAttackButton,
       bigAttackButton,
+      smallAttackSub,
+      bigAttackSub,
+      smallAttackKeyBadge,
+      bigAttackKeyBadge,
+      desktopKeybar,
       keyboardSmallAimButton,
       keyboardBigAimButton,
       leftHandModeInput,
       sfxMuteToggle,
+      hapticsToggle,
       lowPowerModeInput,
       perfStatsToggle,
       surrenderButton,

@@ -2,41 +2,53 @@ import { advanceGameOverVisuals, applyCollisionPenalty, collisionSeverity, direc
 import { Dom, GameAI, GameAudio, GameConfig, GamePlatform, GamePresentationState, GameRender, GameReplay, GameRootState, GameRuntimeState, GameStats, GameStorage, GameUI } from "./context.js";
 import { recordDailyChallengeAttempt } from "./daily-challenge.js";
 import { formatLeagueStandings, recordLeagueResult } from "./spectator-league.js";
-import { autoStartGame, beginStartLogoCountdown, buildResultShareData, finalizeMatchHighlights, isPlayerAutoControlActive, nearestInsideCell, placeFoods, recordReplaySnapshotThrottled, resultHighlightItems, returnToStartScreen, roundAxial, setResultHighlights, setStatus, updateHud, updateHudThrottled, updateSkillTrainingResourceRefill } from "./match-hud.js";
+import { autoStartGame, beginStartLogoCountdown, buildResultShareData, clearMobileActionToast, finalizeMatchHighlights, isPlayerAutoControlActive, nearestInsideCell, placeFoods, recordReplaySnapshotThrottled, resultHighlightItems, returnToStartScreen, roundAxial, setResultHighlights, setStatus, showMobileActionToast, updateHud, updateHudThrottled, updateSkillTrainingResourceRefill } from "./match-hud.js";
 import { broadcastNetworkSnapshot, clearGameOverSettlementTimer, hexDistance, isNetworkGuestActive, isNetworkHostActive, isNetworkMatchInProgress, isNetworkRoomActive, localNetworkLossFlags, localNetworkRole, networkAdapter, refreshSandwormProtections, resetNetworkReadyState, safeNetworkDirection, sendNetworkInput, setRelayMode, settleNetworkForfeit, updateAutoBattleControls, updateRelayControls } from "./network-session.js";
 import { setGmOpen, setSettingsOpen } from "./panels-shell.js";
-import { axialToPixel, flashAttackButton, keyOf, pixelToAxial, releaseAttackButtonHighlight, setAttackButtonHighlight, setSettingsLocked, triggerTouchFeedback, updatePerfOverlay } from "./settings-profiles.js";
+import { axialToPixel, flashAttackButton, flashAttackButtonDenied, keyOf, pixelToAxial, releaseAttackButtonHighlight, setAttackButtonHighlight, setSettingsLocked, triggerTouchFeedback, updatePerfOverlay } from "./settings-profiles.js";
 
     function advanceOwnerMovement(owner, next, eatenFood) {
       const parts = owner === "player" ? GameRuntimeState.snake : GameRuntimeState.computerSnake;
       const ate = Boolean(eatenFood);
+      const stepNow = performance.now();
+      GameRender.recordSnakeStep?.(owner, parts, stepNow);
       parts.unshift(next);
       if (!ate) {
         parts.pop();
         return null;
       }
 
+      const eatenTypes = GameUI.foodTypeIds(eatenFood).map(typeId => GameConfig.foodTypeById.get(typeId)).filter(Boolean);
+      const healAmount = GameUI.foodHealAmount();
+
       if (owner === "player") {
+        const prevAmmo = GameUI.ammoFor("player");
         GameRuntimeState.score += 1;
         GameUI.collectFood("player", eatenFood);
         GameRuntimeState.best = Math.max(GameRuntimeState.best, GameRuntimeState.score);
         GameStorage.set("hexSnakeBest", String(GameRuntimeState.best));
         GameRuntimeState.lastFeedElapsedMs = 0;
-        GameRuntimeState.lastPlayerFoodAt = performance.now();
+        GameRuntimeState.lastPlayerFoodAt = stepNow;
         GameRuntimeState.playerFoodTargetKey = null;
         GameRuntimeState.playerFoodTargetAt = 0;
-        GameRuntimeState.playerHp = Math.min(GameUI.maxHpForSnake(GameRuntimeState.snake), GameRuntimeState.playerHp + GameUI.foodHealAmount());
+        GameRuntimeState.playerHp = Math.min(GameUI.maxHpForSnake(GameRuntimeState.snake), GameRuntimeState.playerHp + healAmount);
+        GameRender.emitFoodBurst?.(next, eatenTypes, owner, healAmount, stepNow);
+        if (!isPlayerAutoControlActive() && !GameReplay.isPlaybackMode()) {
+          const nextAmmo = GameUI.ammoFor("player");
+          GamePlatform.haptics?.pattern?.(nextAmmo > prevAmmo ? "bombReady" : "eat");
+        }
       } else {
         GameRuntimeState.computerScore += 1;
-        GameRuntimeState.lastComputerFoodAt = performance.now();
+        GameRuntimeState.lastComputerFoodAt = stepNow;
         GameRuntimeState.computerFoodTargetKey = null;
         GameRuntimeState.computerFoodTargetAt = 0;
         if (GameAI.computerCanGrow()) {
           GameUI.collectFood("computer", eatenFood);
-          GameRuntimeState.computerHp = Math.min(GameUI.maxHpForSnake(GameRuntimeState.computerSnake), GameRuntimeState.computerHp + GameUI.foodHealAmount());
+          GameRuntimeState.computerHp = Math.min(GameUI.maxHpForSnake(GameRuntimeState.computerSnake), GameRuntimeState.computerHp + healAmount);
         } else {
           parts.pop();
         }
+        GameRender.emitFoodBurst?.(next, eatenTypes, owner, 0, stepNow);
       }
 
       return { owner, key: keyOf(next) };
@@ -50,12 +62,24 @@ import { axialToPixel, flashAttackButton, keyOf, pixelToAxial, releaseAttackButt
       placeFoods(consumed.map(food => food.owner));
     }
 
+    function consumeQueuedPlayerDirection() {
+      if (GameRuntimeState.queuedDir === null || GameRuntimeState.queuedDir === undefined) return;
+      const queued = GameRuntimeState.queuedDir;
+      GameRuntimeState.queuedDir = null;
+      if (GameRuntimeState.snake.length < 2 || (queued + 3) % 6 !== GameRuntimeState.dir) {
+        GameRuntimeState.nextDir = queued;
+        setDirectionButtonHighlight(queued);
+      }
+    }
+
     function step(headCollisionOrder = "simultaneous", now = performance.now()) {
       if (isPlayerAutoControlActive()) {
         GameRuntimeState.nextDir = GameAI.chooseAutoDirection("player");
+        GameRuntimeState.queuedDir = null;
         setDirectionButtonHighlight(GameRuntimeState.nextDir);
       }
       GameRuntimeState.dir = GameRuntimeState.nextDir;
+      consumeQueuedPlayerDirection();
       if (!isNetworkHostActive()) GameRuntimeState.computerDir = GameAI.chooseComputerDirection();
 
       const next = nextWrappedCell(GameRuntimeState.snake[0], GameRuntimeState.dir);
@@ -119,9 +143,11 @@ import { axialToPixel, flashAttackButton, keyOf, pixelToAxial, releaseAttackButt
     function stepPlayerOnly(now = performance.now()) {
       if (isPlayerAutoControlActive()) {
         GameRuntimeState.nextDir = GameAI.chooseAutoDirection("player");
+        GameRuntimeState.queuedDir = null;
         setDirectionButtonHighlight(GameRuntimeState.nextDir);
       }
       GameRuntimeState.dir = GameRuntimeState.nextDir;
+      consumeQueuedPlayerDirection();
       const next = nextWrappedCell(GameRuntimeState.snake[0], GameRuntimeState.dir);
       const nextKey = keyOf(next);
       const eatenFood = GameRuntimeState.foods.find(food => next.q === food.q && next.r === food.r);
@@ -266,6 +292,10 @@ import { axialToPixel, flashAttackButton, keyOf, pixelToAxial, releaseAttackButt
       Dom.overlayTitle.innerHTML = resultTitleHtml;
       GameAudio.playCharacter("player", winnerOwner === "player" ? "victory" : "defeat", { gainScale: winnerOwner ? 1 : 0.82 });
       GameAudio.playCharacter("computer", winnerOwner === "computer" ? "victory" : "defeat", { delay: winnerOwner ? 0.08 : 0.12, gainScale: winnerOwner ? 1 : 0.82 });
+      if (!endedInAutoMode && !GameReplay.isPlaybackMode()) {
+        GamePlatform.haptics?.pattern?.(winnerOwner === "player" ? "victory" : "defeat");
+      }
+      clearMobileActionToast();
       GameRuntimeState.gameOverResultOwner = winnerOwner;
       GameRuntimeState.gameOverPlayerLost = playerLost;
       GameRuntimeState.gameOverComputerLost = computerLost;
@@ -949,16 +979,19 @@ import { axialToPixel, flashAttackButton, keyOf, pixelToAxial, releaseAttackButt
         GameRuntimeState.targetCell = { ...target };
         GameRuntimeState.targetActive = true;
         flashAttackButton(profile);
+        GamePlatform.haptics?.pattern?.(profile === "big" ? "castBig" : "castSmall");
         GameRender.draw();
         setTimeout(() => {
           GameRuntimeState.targetActive = false;
           GameRender.draw();
         }, 180);
         const moveName = profile === "small" ? GameUI.characterFor("player").smallMove : GameUI.characterFor("player").bigMove;
-        setStatus(`${moveName} 發動。`);
+        setStatus(`${moveName} 發動。`, { tone: "ready", duration: 1100 });
         return true;
       }
-      setStatus(playerAttackFailureReason(target, profile, now));
+      flashAttackButtonDenied(profile);
+      GamePlatform.haptics?.pattern?.("error");
+      setStatus(playerAttackFailureReason(target, profile, now), { tone: "warn", duration: 1900 });
       return false;
     }
 
@@ -1051,7 +1084,9 @@ import { axialToPixel, flashAttackButton, keyOf, pixelToAxial, releaseAttackButt
     function beginBoardAttackPointer(event) {
       if (GameReplay.isPlaybackMode()) return;
       if (event.target !== Dom.canvas) return;
+      if (event.button === 1) return;
       event.preventDefault();
+      const isRightClick = event.button === 2;
       const cell = boardCellFromPointer(event);
       GameRuntimeState.attackPointer = {
         pointerId: event.pointerId,
@@ -1062,16 +1097,23 @@ import { axialToPixel, flashAttackButton, keyOf, pixelToAxial, releaseAttackButt
         startY: event.clientY,
         moved: false,
         longPressed: false,
-        previewProfile: "small"
+        rightClick: isRightClick,
+        previewProfile: isRightClick ? "big" : "small"
       };
-      previewDirectAttack("small", GameRuntimeState.attackPointer);
+      previewDirectAttack(isRightClick ? "big" : "small", GameRuntimeState.attackPointer);
       clearAttackPointerLongPressTimer();
-      GameRuntimeState.attackPointerLongPressTimer = setTimeout(() => {
-        if (!GameRuntimeState.attackPointer || GameRuntimeState.attackPointer.pointerId !== event.pointerId) return;
-        GameRuntimeState.attackPointer.longPressed = true;
-        GameRuntimeState.attackPointer.previewProfile = "big";
-        previewDirectAttack("big", GameRuntimeState.attackPointer);
-      }, 460);
+      if (isRightClick) {
+        showMobileActionToast("右鍵大招瞄準 · 放開施放（Esc 取消）", { tone: "ready", duration: 0 });
+      } else {
+        GameRuntimeState.attackPointerLongPressTimer = setTimeout(() => {
+          if (!GameRuntimeState.attackPointer || GameRuntimeState.attackPointer.pointerId !== event.pointerId) return;
+          GameRuntimeState.attackPointer.longPressed = true;
+          GameRuntimeState.attackPointer.previewProfile = "big";
+          triggerTouchFeedback(event, 10);
+          showMobileActionToast("瞄準大招 · 放開施放", { tone: "ready", duration: 0 });
+          previewDirectAttack("big", GameRuntimeState.attackPointer);
+        }, 360);
+      }
       try {
         Dom.canvas.setPointerCapture(event.pointerId);
       } catch (error) {
@@ -1089,6 +1131,10 @@ import { axialToPixel, flashAttackButton, keyOf, pixelToAxial, releaseAttackButt
       GameRuntimeState.attackPointer.moved = GameRuntimeState.attackPointer.moved || dragDistance > Math.max(8, GameRuntimeState.cellSize * 0.28) || keyOf(cell) !== keyOf(GameRuntimeState.attackPointer.startCell);
       if (GameRuntimeState.attackPointer.moved) {
         clearAttackPointerLongPressTimer();
+        if (GameRuntimeState.attackPointer.previewProfile !== "big") {
+          triggerTouchFeedback(event, 8);
+          showMobileActionToast("瞄準大招 · 放開施放", { tone: "ready", duration: 0 });
+        }
         GameRuntimeState.attackPointer.previewProfile = "big";
         previewDirectAttack("big", GameRuntimeState.attackPointer);
         return;
@@ -1105,8 +1151,9 @@ import { axialToPixel, flashAttackButton, keyOf, pixelToAxial, releaseAttackButt
       GameRuntimeState.attackPointer = null;
       clearAttackPointerLongPressTimer();
       if (Dom.canvas.hasPointerCapture?.(event.pointerId)) Dom.canvas.releasePointerCapture(event.pointerId);
-      const heldLongEnough = performance.now() - pointer.startedAt >= 460;
-      const profile = pointer.moved || pointer.longPressed || heldLongEnough ? "big" : "small";
+      const heldLongEnough = performance.now() - pointer.startedAt >= 360;
+      const profile = pointer.rightClick || pointer.moved || pointer.longPressed || heldLongEnough ? "big" : "small";
+      clearMobileActionToast();
       launchDirectPlayerAttack(profile, pointer);
     }
 
@@ -1114,6 +1161,7 @@ import { axialToPixel, flashAttackButton, keyOf, pixelToAxial, releaseAttackButt
       if (!GameRuntimeState.attackPointer || event.pointerId !== GameRuntimeState.attackPointer.pointerId) return;
       GameRuntimeState.attackPointer = null;
       clearAttackPointerLongPressTimer();
+      clearMobileActionToast();
       GameRuntimeState.targetActive = false;
       if (Dom.canvas.hasPointerCapture?.(event.pointerId)) Dom.canvas.releasePointerCapture(event.pointerId);
       GameRender.requestPreviewDraw();
