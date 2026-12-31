@@ -341,6 +341,25 @@ function handleWebSocketMessage(client, text) {
     relayToRoomPeer(client, payload);
     return;
   }
+  if (message.type === "webrtc-signal") {
+    const room = client.roomCode ? rooms.get(client.roomCode) : null;
+    if (!room) {
+      sendWebSocket(client, { type: "error", message: "Not in a room." });
+      return;
+    }
+    const signal = message.signal && typeof message.signal === "object" ? message.signal : null;
+    if (!signal || !signal.signalType) return;
+    room.clients.forEach(peer => {
+      if (peer === client) return;
+      sendWebSocket(peer, {
+        type: "webrtc-signal",
+        roomCode: room.code,
+        fromRole: client.role,
+        signal
+      });
+    });
+    return;
+  }
   if (message.type === "ping") {
     sendWebSocket(client, { type: "pong", t: message.t || Date.now(), serverTime: Date.now() });
   }

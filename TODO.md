@@ -26,7 +26,7 @@
 - [x] Replay 匯出／匯入與對局摘要分享（每筆重播支援 JSON 匯出，收藏頁支援驗證後匯入 JSON，並納入 smoke test 檢查）。
 - [x] 每日挑戰（daily seed，固定每日雙方角色／難度／棋盤／食物／初速，記錄每日勝場與最高分，結束自動還原玩家原本設定）。
 - [x] AI vs AI 觀戰聯賽（於自動對弈列提供「聯賽」全角色循環賽排程、即時積分榜與冠軍結算，並由 `npm run test:features` 自動化驗證）。
-- [ ] Phase 3 WebRTC DataChannel 正式切換（傳輸轉接層 `src/network/webrtc-transport.js` 與單元測試已就緒；待 LAN WebSocket 雙真機長測穩定後視需求接上房間信令）。
+- [x] Phase 3 WebRTC DataChannel（`src/network/webrtc-transport.js` 傳輸轉接層、`server.js` `webrtc-signal` 房內信令轉發與 `src/network.js` 自動低延遲通道升級／WebSocket 無縫回退皆已完成並納入 `test:features` 與 `test:network`）。
 
 ## 常用驗證指令
 

@@ -1,4 +1,5 @@
 import { createInviteQrSvg } from "./network/qr-invite.js";
+import { createWebRtcTransport, isWebRtcSupported } from "./network/webrtc-transport.js";
 
 const NetRuntime = HexSnakeRuntime;
 const NetStorage = NetRuntime.storage;
@@ -259,7 +260,43 @@ const HexSnakeNet = (() => {
     });
   }
 
+  let webrtcTransport = null;
+  let lastWebRtcSeq = 0;
+
+  function teardownWebRtc() {
+    if (webrtcTransport) {
+      webrtcTransport.close();
+      webrtcTransport = null;
+    }
+    lastWebRtcSeq = 0;
+  }
+
+  function ensureWebRtcTransport() {
+    if (!isWebRtcSupported() || !role || peerCount < 2) return null;
+    if (webrtcTransport) return webrtcTransport;
+    webrtcTransport = createWebRtcTransport({
+      role,
+      sendSignal(signal) {
+        send({ type: "webrtc-signal", signal });
+      },
+      onMessage(envelope) {
+        if (!envelope || typeof envelope !== "object" || !envelope.payload) return;
+        const seq = Number(envelope.seq);
+        if (Number.isFinite(seq)) {
+          if (seq <= lastWebRtcSeq) return;
+          lastWebRtcSeq = seq;
+        }
+        emitGameMessage(envelope.payload, role === "host" ? "guest" : "host", envelope);
+      },
+      onStateChange() {
+        renderStatus();
+      }
+    });
+    return webrtcTransport;
+  }
+
   function resetRoomState(options = {}) {
+    teardownWebRtc();
     role = null;
     roomCode = "";
     peerCount = 0;
@@ -326,6 +363,8 @@ const HexSnakeNet = (() => {
       roomCode = message.roomCode || roomCode;
       peerCount = Number(message.peerCount) || 0;
       lifecycle = message.lifecycle || lifecycle;
+      if (peerCount >= 2 && role === "host") ensureWebRtcTransport()?.start().catch(() => {});
+      else if (peerCount < 2) teardownWebRtc();
       const waiting = role === "host" && peerCount < 2;
       setStatus(waiting ? "Waiting for P2 on the same Wi-Fi." : `LAN room ready (${peerCount}/2).`, "ok");
       updateUi();
@@ -337,8 +376,14 @@ const HexSnakeNet = (() => {
       // new peer immediately. Otherwise a stale peerCount of 1 lets the host's
       // panel-close path tear down the room right after pairing.
       peerCount = Math.max(peerCount, 2);
+      if (role === "host") ensureWebRtcTransport()?.start().catch(() => {});
       setStatus("P2 joined. Host can start the match.", "ok");
       emitGameMessage({ type: "network-state", event: "peer-joined", role, roomCode, peerCount, lifecycle }, message.role, message);
+      return;
+    }
+    if (message.type === "webrtc-signal") {
+      if (peerCount < 2) peerCount = 2;
+      ensureWebRtcTransport()?.handleSignal(message.signal).catch(() => {});
       return;
     }
     if (message.type === "peer-left") {
@@ -521,15 +566,25 @@ const HexSnakeNet = (() => {
     clientSeq = seq;
     const outgoingPayload = { ...payload };
     delete outgoingPayload.force;
+    const envelopePayload = {
+      ...outgoingPayload,
+      seq,
+      sentAt: now
+    };
+    const isRealtimePacket = payload.type === "snapshot" || payload.type === "input";
+    if (isRealtimePacket && webrtcTransport?.isOpen()) {
+      const sentDirect = webrtcTransport.send({
+        seq,
+        sentAt: now,
+        payload: envelopePayload
+      });
+      if (sentDirect) return true;
+    }
     return send({
       type: "relay",
       seq,
       sentAt: now,
-      payload: {
-        ...outgoingPayload,
-        seq,
-        sentAt: now
-      }
+      payload: envelopePayload
     });
   }
 
@@ -621,6 +676,9 @@ const HexSnakeNet = (() => {
     },
     isInGame() {
       return inGame;
+    },
+    transportMode() {
+      return webrtcTransport?.isOpen() ? "webrtc" : "websocket";
     },
     setStatus
   });

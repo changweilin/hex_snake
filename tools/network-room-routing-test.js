@@ -277,6 +277,24 @@ async function main() {
     assert.equal(pong.t, 123);
     assert.equal(typeof pong.serverTime, "number");
 
+    host.send({
+      type: "webrtc-signal",
+      signal: { signalType: "offer", sdp: { type: "offer", sdp: "v=0-mock" } }
+    });
+    const offerSignal = await guest.next("webrtc-signal");
+    assert.equal(offerSignal.roomCode, created.roomCode);
+    assert.equal(offerSignal.fromRole, "host");
+    assert.equal(offerSignal.signal.signalType, "offer");
+
+    guest.send({
+      type: "webrtc-signal",
+      signal: { signalType: "answer", sdp: { type: "answer", sdp: "v=0-mock-answer" } }
+    });
+    const answerSignal = await host.next("webrtc-signal");
+    assert.equal(answerSignal.roomCode, created.roomCode);
+    assert.equal(answerSignal.fromRole, "guest");
+    assert.equal(answerSignal.signal.signalType, "answer");
+
     guest.close();
     const closedAfterGuestDisconnect = await host.next("room-closed");
     assert.equal(closedAfterGuestDisconnect.role, "guest");
