@@ -390,6 +390,7 @@ function productionServiceWorkerRegistration() {
   return `  <script>
     (() => {
       if (!("serviceWorker" in navigator)) return;
+      let hadController = Boolean(navigator.serviceWorker.controller);
       let refreshing = false;
       const prompt = () => document.getElementById("pwaUpdatePrompt");
       const showUpdatePrompt = worker => {
@@ -397,6 +398,7 @@ function productionServiceWorkerRegistration() {
         if (!root || !worker) return;
         root.hidden = false;
         root.querySelector("[data-pwa-update-reload]")?.addEventListener("click", () => {
+          hadController = true;
           worker.postMessage({ type: "SKIP_WAITING" });
         }, { once: true });
         root.querySelector("[data-pwa-update-dismiss]")?.addEventListener("click", () => {
@@ -415,7 +417,7 @@ function productionServiceWorkerRegistration() {
         }).catch(error => console.warn("Service worker registration failed:", error));
       });
       navigator.serviceWorker.addEventListener("controllerchange", () => {
-        if (refreshing) return;
+        if (!hadController || refreshing) return;
         refreshing = true;
         window.location.reload();
       });

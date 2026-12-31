@@ -1,5 +1,7 @@
 import { advanceGameOverVisuals, applyCollisionPenalty, collisionSeverity, directionFromSourceToTarget, directionScreenAngle, directionVector, directionalAttackTarget, launchAttack, nextWrappedCell, ownerDirection, resolveHazards, resolveProjectiles, setDirection, setDirectionButtonHighlight, showGameOverSettlement } from "./combat-rules.js";
 import { Dom, GameAI, GameAudio, GameConfig, GamePlatform, GamePresentationState, GameRender, GameReplay, GameRootState, GameRuntimeState, GameStats, GameStorage, GameUI } from "./context.js";
+import { recordDailyChallengeAttempt } from "./daily-challenge.js";
+import { formatLeagueStandings, recordLeagueResult } from "./spectator-league.js";
 import { autoStartGame, beginStartLogoCountdown, buildResultShareData, finalizeMatchHighlights, isPlayerAutoControlActive, nearestInsideCell, placeFoods, recordReplaySnapshotThrottled, resultHighlightItems, returnToStartScreen, roundAxial, setResultHighlights, setStatus, updateHud, updateHudThrottled, updateSkillTrainingResourceRefill } from "./match-hud.js";
 import { broadcastNetworkSnapshot, clearGameOverSettlementTimer, hexDistance, isNetworkGuestActive, isNetworkHostActive, isNetworkMatchInProgress, isNetworkRoomActive, localNetworkLossFlags, localNetworkRole, networkAdapter, refreshSandwormProtections, resetNetworkReadyState, safeNetworkDirection, sendNetworkInput, setRelayMode, settleNetworkForfeit, updateAutoBattleControls, updateRelayControls } from "./network-session.js";
 import { setGmOpen, setSettingsOpen } from "./panels-shell.js";
@@ -171,12 +173,17 @@ import { axialToPixel, flashAttackButton, keyOf, pixelToAxial, releaseAttackButt
     function endGame(playerLost = true, computerLost = false) {
       if (GameRuntimeState.gameOver) return;
       clearGameOverSettlementTimer();
-      const shouldContinueRelay = GameRuntimeState.relayMode && (GameRuntimeState.computerBattleMode || GameRuntimeState.playerAutoMode);
+      const activeLeague = GameRuntimeState.spectatorLeague && !GameRuntimeState.spectatorLeague.completed
+        ? GameRuntimeState.spectatorLeague
+        : null;
+      const shouldContinueRelay = Boolean(activeLeague) || (GameRuntimeState.relayMode && (GameRuntimeState.computerBattleMode || GameRuntimeState.playerAutoMode));
       const endedInAutoMode = isPlayerAutoControlActive();
       const shouldUseGameOverLogo = !endedInAutoMode && !shouldContinueRelay && !GameReplay.isPlaybackMode();
-      const nextRelayStartOptions = GameRuntimeState.computerBattleMode
-        ? { computerBattle: true }
-        : { playerAuto: true };
+      const nextRelayStartOptions = activeLeague
+        ? { computerBattle: true, spectatorLeague: true }
+        : GameRuntimeState.computerBattleMode
+          ? { computerBattle: true }
+          : { playerAuto: true };
       const gameOverAt = performance.now();
       GameReplay.finishRecording(playerLost, computerLost);
       GameRuntimeState.running = false;
@@ -215,11 +222,19 @@ import { axialToPixel, flashAttackButton, keyOf, pixelToAxial, releaseAttackButt
           durationMs: Math.round(GameRuntimeState.totalElapsedMs),
           playerCharacterId: GameRuntimeState.playerCharacterId,
           computerCharacterId: GameRuntimeState.computerCharacterId,
-          mode: GameRuntimeState.trainingMode ? "training" : GameRuntimeState.relayMode ? "relay" : GameRuntimeState.computerBattleMode ? "autoBattle" : endedInAutoMode ? "playerAuto" : "player",
+          mode: GameRuntimeState.dailyChallengeSpec ? "dailyChallenge" : GameRuntimeState.trainingMode ? "training" : GameRuntimeState.relayMode ? "relay" : GameRuntimeState.computerBattleMode ? "autoBattle" : endedInAutoMode ? "playerAuto" : "player",
           difficulty: GameRuntimeState.computerDifficulty,
           surrendered: Boolean(GameRootState.replay.surrendered),
           highlights: matchHighlights
         });
+        if (GameRuntimeState.dailyChallengeSpec) {
+          recordDailyChallengeAttempt(GameStorage, {
+            dateKey: GameRuntimeState.dailyChallengeSpec.dateKey,
+            won: winnerOwner === "player",
+            score: GameRuntimeState.score,
+            durationMs: Math.round(GameRuntimeState.totalElapsedMs)
+          });
+        }
       } catch (error) {
         console.warn("Unable to record match stats.", error);
       }
@@ -256,19 +271,42 @@ import { axialToPixel, flashAttackButton, keyOf, pixelToAxial, releaseAttackButt
       GameRuntimeState.gameOverComputerLost = computerLost;
       GameUI.showResultCallout("player", winnerOwner === "player" ? "victory" : "defeat");
       GameUI.showResultCallout("computer", winnerOwner === "computer" ? "victory" : "defeat");
-      if (shouldContinueRelay) {
+      let leagueOutcome = null;
+      if (activeLeague) {
+        leagueOutcome = recordLeagueResult(activeLeague, {
+          winnerOwner,
+          playerScore: GameRuntimeState.score,
+          computerScore: GameRuntimeState.computerScore
+        });
+        updateRelayControls();
+      } else if (shouldContinueRelay) {
         if (winnerOwner === "player") GameRuntimeState.relayPlayerWins += 1;
         else if (winnerOwner === "computer") GameRuntimeState.relayComputerWins += 1;
         else GameRuntimeState.relayDraws += 1;
         updateRelayControls();
       }
+      const shouldQueueNextMatch = activeLeague
+        ? Boolean(leagueOutcome && !leagueOutcome.done)
+        : shouldContinueRelay;
       Dom.startButton.textContent = "重新開始";
       resetNetworkReadyState();
       GameRuntimeState.gameOverSettlementPending = true;
-      GameRuntimeState.gameOverRelayStartOptions = shouldContinueRelay ? nextRelayStartOptions : null;
-      Dom.overlayText.textContent = shouldContinueRelay
-        ? `${scoreText}。${resultReason} 接力賽：P1 ${GameRuntimeState.relayPlayerWins} 勝，P2 ${GameRuntimeState.relayComputerWins} 勝，平手 ${GameRuntimeState.relayDraws}。`
-        : `${scoreText}。${resultReason}`;
+      GameRuntimeState.gameOverRelayStartOptions = shouldQueueNextMatch ? nextRelayStartOptions : null;
+      if (activeLeague) {
+        const nameForId = id => GameUI.characterForId(id)?.name || id;
+        const standingsText = formatLeagueStandings(activeLeague, nameForId, 3);
+        if (leagueOutcome?.done) {
+          const champName = leagueOutcome.championId ? nameForId(leagueOutcome.championId) : "無";
+          setStatus(`觀戰聯賽結束！冠軍：${champName}（${standingsText}）`);
+          Dom.overlayText.textContent = `${scoreText}。觀戰聯賽冠軍：${champName}。積分榜：${standingsText}`;
+        } else {
+          Dom.overlayText.textContent = `${scoreText}。觀戰聯賽進行中：${standingsText}`;
+        }
+      } else {
+        Dom.overlayText.textContent = shouldContinueRelay
+          ? `${scoreText}。${resultReason} 接力賽：P1 ${GameRuntimeState.relayPlayerWins} 勝，P2 ${GameRuntimeState.relayComputerWins} 勝，平手 ${GameRuntimeState.relayDraws}。`
+          : `${scoreText}。${resultReason}`;
+      }
       Dom.overlayText.hidden = true;
       if (shouldUseGameOverLogo) {
         const winnerLabel = winnerOwner === "player" ? "P1" : winnerOwner === "computer" ? "P2" : null;

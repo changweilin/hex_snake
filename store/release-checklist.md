@@ -1,8 +1,8 @@
 # Hex Snake Store Release Checklist
 
-更新日期：2026-05-20
+更新日期：2026-12-31
 
-> 進度主控入口：[`../doc/project-management.md`](../doc/project-management.md)。本文件保留商店上架專項 checklist；跨文件優先順序、目前狀態與下一步以主控文件為準。
+> 進度主控入口：[`../TODO.md`](../TODO.md)。本文件保留商店上架專項 checklist；跨文件優先順序、目前狀態與下一步以主控文件為準。
 
 ## 已完成
 

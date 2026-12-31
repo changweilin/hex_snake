@@ -697,11 +697,13 @@ async function exerciseReplayRegression(page) {
 
   await page.locator("#settingsReplayButton").click({ timeout: actionTimeoutMs });
   await expectVisible(page, "#replayModal", "replay modal opens for deletion");
+  await expectVisible(page, `[data-replay-export="${replayFixtureId}"]`, "replay export button is visible");
   await page.locator(`[data-replay-delete="${replayFixtureId}"]`).first().click({ timeout: actionTimeoutMs });
   await page.locator(`[data-replay-delete="${replayFixtureNextId}"]`).first().click({ timeout: actionTimeoutMs });
   await expectText(page, "#recentReplayCount", "0 / 5", "replay record can be deleted");
   await expectVisible(page, "#recentReplayList .replay-empty", "replay recent empty state is visible");
   await page.locator("#matchHistoryFavoriteTab").click({ timeout: actionTimeoutMs });
+  await expectVisible(page, "#replayImportButton", "replay import button is visible in favorite tab");
   await expectVisible(page, "#favoriteReplayList .replay-empty", "replay favorite empty state is visible");
   await page.locator("#replayModalClose").click({ timeout: actionTimeoutMs });
   await expectHidden(page, "#replayModal", "replay modal closes after deletion");
@@ -826,6 +828,11 @@ async function runViewportSmoke(browser, url, profile) {
   }
   await expectVisible(page, "#game", "board canvas rendered");
   await expectVisible(page, "#startButton", "start button visible");
+  await page.waitForFunction(
+    () => Boolean(window.__HEX_SNAKE_MODULE_GAME__) && document.querySelectorAll("#playerCharacter option").length > 0,
+    null,
+    { timeout: startupTimeoutMs }
+  );
 
   const introEntrypoints = page.locator("[data-open-intro]");
   if (await introEntrypoints.count()) {

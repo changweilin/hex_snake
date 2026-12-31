@@ -1,7 +1,9 @@
 import { showGameOverSettlement } from "./combat-rules.js";
 import { Dom, GameAudio, GameConfig, GamePlatform, GamePresentationState, GameRender, GameReplay, GameRules, GameRuntimeState, GameStorage, GameUI, normalizeAutoBattleSpeed } from "./context.js";
+import { dailyChallengeSpec, loadDailyChallengeRecord } from "./daily-challenge.js";
+import { createSpectatorLeague, currentLeagueMatch } from "./spectator-league.js";
 import { broadcastNetworkStart, clearGameOverSettlementTimer, clearRelayRestartTimer, hexDistance, isNetworkGuestActive, isNetworkRoomActive, refreshNetworkLobbyPresentation, resetNetworkReadyState, setNetworkCountdownPending, setRelayMode, toggleNetworkReadyFromStartButton, updateAutoBattleControls } from "./network-session.js";
-import { isInside, keyOf, resolveCharacterChoicesForStart, restoreTrainingComputerDifficulty, saveGmSettings, setComputerDifficulty, setFoodCount, setGmMode, setInitialBombs, setInitialEnergy, setInitialLength, setInitialSpeed, setInitialStock, setSettingsLocked, skillTrainingResourceRefillMs, updateSettingsActionMode } from "./settings-profiles.js";
+import { isInside, keyOf, resolveCharacterChoicesForStart, restoreTrainingComputerDifficulty, saveGmSettings, setComputerDifficulty, setFoodCount, setGmMode, setGridSize, setInitialBombs, setInitialEnergy, setInitialLength, setInitialSpeed, setInitialStock, setSettingsLocked, skillTrainingResourceRefillMs, syncCharacterInputs, updateSettingsActionMode } from "./settings-profiles.js";
 import { loop, updateTargetModeIndicator } from "./simulation-input.js";
 
     function roundAxial(q, r) {
@@ -101,6 +103,7 @@ import { loop, updateTargetModeIndicator } from "./simulation-input.js";
       GameRuntimeState.trainingMode = false;
       GameRuntimeState.trainingStats = null;
       GameRuntimeState.trainingNextResourceRefillElapsedMs = 0;
+      GameRuntimeState.dailyChallengeSpec = null;
       GameRuntimeState.boardShakeUntil = 0;
       GameRuntimeState.boardShakeStartedAt = 0;
       GameRuntimeState.boardShakeStrength = 0;
@@ -187,6 +190,41 @@ import { loop, updateTargetModeIndicator } from "./simulation-input.js";
       queueNextSkillTrainingResourceRefill();
     }
 
+    function restoreDailyChallengeSettings() {
+      const saved = GameRuntimeState.dailyChallengeSavedSettings;
+      if (!saved) return;
+      GameRuntimeState.dailyChallengeSavedSettings = null;
+      setComputerDifficulty(saved.computerDifficulty);
+      setGridSize(saved.gridSize);
+      setFoodCount(saved.foodCount);
+      setInitialSpeed(saved.initialSpeed);
+      GameRuntimeState.playerCharacterChoice = saved.playerCharacterChoice;
+      GameRuntimeState.computerCharacterChoice = saved.computerCharacterChoice;
+      syncCharacterInputs();
+    }
+
+    function startSpectatorLeague() {
+      if (GameReplay.isPlaybackMode() || isNetworkRoomActive()) return false;
+      if (!GameUI.hasCharacterCatalog()) {
+        window.location.reload();
+        return false;
+      }
+      const league = createSpectatorLeague(GameUI.characterList());
+      if (!league.matches.length) return false;
+      GameRuntimeState.spectatorLeague = league;
+      return startGame({ computerBattle: true, spectatorLeague: true, resetRelayScore: true });
+    }
+
+    function startDailyChallenge() {
+      if (GameReplay.isPlaybackMode() || isNetworkRoomActive()) return false;
+      if (!GameUI.hasCharacterCatalog()) {
+        window.location.reload();
+        return false;
+      }
+      const spec = dailyChallengeSpec(GameUI.characterList());
+      return startGame({ dailyChallenge: spec });
+    }
+
     function startSkillTraining() {
       if (GameReplay.isPlaybackMode() || isNetworkRoomActive()) return false;
       if (!GameUI.hasCharacterCatalog()) {
@@ -205,6 +243,8 @@ import { loop, updateTargetModeIndicator } from "./simulation-input.js";
     }
 
     function currentModeLabel(endedInAutoMode = false) {
+      if (GameRuntimeState.spectatorLeague) return "觀戰聯賽";
+      if (GameRuntimeState.dailyChallengeSpec) return GameRuntimeState.dailyChallengeSpec.title || "每日挑戰";
       if (GameRuntimeState.trainingMode) return "技能訓練";
       if (GameRuntimeState.relayMode) return "接力賽";
       if (GameRuntimeState.computerBattleMode) return "自動對弈";
@@ -555,9 +595,26 @@ import { loop, updateTargetModeIndicator } from "./simulation-input.js";
       if (GameReplay.isPlaybackMode()) return false;
       if (GameRuntimeState.gameOver && !canRestartAfterGameOver()) return false;
       const skillTraining = Boolean(options.skillTraining);
+      const spectatorLeagueMode = Boolean(options.spectatorLeague && GameRuntimeState.spectatorLeague && !GameRuntimeState.spectatorLeague.completed);
+      if (!spectatorLeagueMode) GameRuntimeState.spectatorLeague = null;
+      const dailySpec = options.dailyChallenge && typeof options.dailyChallenge === "object" ? options.dailyChallenge : null;
       const previousTrainingDifficulty = Dom.computerDifficultyInput.value || GameRuntimeState.computerDifficulty;
       clearGameOverSettlementTimer();
       clearRelayRestartTimer();
+      if (dailySpec) {
+        if (!GameRuntimeState.dailyChallengeSavedSettings) {
+          GameRuntimeState.dailyChallengeSavedSettings = {
+            computerDifficulty: previousTrainingDifficulty,
+            gridSize: GameRuntimeState.gridSize,
+            foodCount: GameRuntimeState.foodCount,
+            initialSpeed: GameRuntimeState.initialSpeed,
+            playerCharacterChoice: GameRuntimeState.playerCharacterChoice,
+            computerCharacterChoice: GameRuntimeState.computerCharacterChoice
+          };
+        }
+      } else {
+        restoreDailyChallengeSettings();
+      }
       GameRuntimeState.computerBattleMode = Boolean(options.computerBattle);
       GameRuntimeState.playerAutoMode = Boolean(options.playerAuto) && !GameRuntimeState.computerBattleMode;
       GameRuntimeState.computerBattleManualOverride = false;
@@ -573,14 +630,30 @@ import { loop, updateTargetModeIndicator } from "./simulation-input.js";
       setInitialBombs(Dom.initialBombsInput.value);
       Dom.initialStockInputs.forEach(input => setInitialStock(input.dataset.initialStock, input.value));
       saveGmSettings();
-      if (skillTraining) {
+      if (dailySpec) {
+        restoreTrainingComputerDifficulty();
+        setComputerDifficulty(dailySpec.computerDifficulty);
+        setGridSize(dailySpec.gridSize);
+        setFoodCount(dailySpec.foodCount);
+        setInitialSpeed(dailySpec.initialSpeed);
+        GameRuntimeState.playerCharacterChoice = dailySpec.playerCharacterId;
+        GameRuntimeState.computerCharacterChoice = dailySpec.computerCharacterId;
+        syncCharacterInputs();
+      } else if (skillTraining) {
         GameRuntimeState.trainingPreviousComputerDifficulty = previousTrainingDifficulty;
         setComputerDifficulty(options.computerDifficulty || "novice");
       } else {
         restoreTrainingComputerDifficulty();
       }
+      const leagueMatch = spectatorLeagueMode ? currentLeagueMatch(GameRuntimeState.spectatorLeague) : null;
+      if (leagueMatch) {
+        GameRuntimeState.playerCharacterChoice = leagueMatch.p1;
+        GameRuntimeState.computerCharacterChoice = leagueMatch.p2;
+        syncCharacterInputs();
+      }
       resolveCharacterChoicesForStart();
       resetGame();
+      GameRuntimeState.dailyChallengeSpec = dailySpec;
       GameRuntimeState.trainingMode = skillTraining;
       GameRuntimeState.trainingStats = null;
       GameAudio.warmup([GameUI.characterFor("player"), GameUI.characterFor("computer")]);
@@ -592,7 +665,19 @@ import { loop, updateTargetModeIndicator } from "./simulation-input.js";
         refillSkillTrainingResources(performance.now());
         queueNextSkillTrainingResourceRefill();
       }
-      setStatus(skillTraining ? "技能訓練：開場滿資源，每 5 秒補滿一次；電腦固定為新手難度。" : "對戰中：吃食物累積能量，集滿可獲得炸彈。");
+      if (leagueMatch) {
+        const p1Name = GameUI.characterForId(leagueMatch.p1)?.name || leagueMatch.p1;
+        const p2Name = GameUI.characterForId(leagueMatch.p2)?.name || leagueMatch.p2;
+        setStatus(`AI 觀戰聯賽 第 ${leagueMatch.index + 1}/${leagueMatch.total} 場：${p1Name} vs ${p2Name}`);
+      } else if (dailySpec) {
+        const dailyRecord = loadDailyChallengeRecord(GameStorage, dailySpec.dateKey);
+        const dailyRecordText = dailyRecord?.wins > 0
+          ? `（今日已通關 ${dailyRecord.wins} 次，最高 ${dailyRecord.bestScore} 分）`
+          : "";
+        setStatus(`${dailySpec.title}：難度 ${dailySpec.difficultyLabel}、棋盤 ${dailySpec.gridSize}、食物 ${dailySpec.foodCount}${dailyRecordText}`);
+      } else {
+        setStatus(skillTraining ? "技能訓練：開場滿資源，每 5 秒補滿一次；電腦固定為新手難度。" : "對戰中：吃食物累積能量，集滿可獲得炸彈。");
+      }
       Dom.overlay.classList.remove("show");
       GameUI.showCharacterStage({ rebuild: false, "overlay": false });
       updateAutoBattleControls();
@@ -618,6 +703,8 @@ import { loop, updateTargetModeIndicator } from "./simulation-input.js";
       clearGameOverSettlementTimer();
       clearRelayRestartTimer();
       restoreTrainingComputerDifficulty();
+      restoreDailyChallengeSettings();
+      GameRuntimeState.spectatorLeague = null;
       GameRuntimeState.computerBattleMode = false;
       GameRuntimeState.playerAutoMode = false;
       GameRuntimeState.computerBattleManualOverride = false;
@@ -629,6 +716,7 @@ import { loop, updateTargetModeIndicator } from "./simulation-input.js";
       Dom.overlayText.textContent = "重新選擇角色後按開始。";
       Dom.startButton.textContent = "開始";
       Dom.computerBattleButton.hidden = false;
+      if (Dom.dailyChallengeButton) Dom.dailyChallengeButton.hidden = false;
       Dom.replayArchiveButton.hidden = true;
       GameUI.renderIntroPortraits(false);
       Dom.overlay.classList.add("show");
@@ -970,8 +1058,10 @@ export {
   shareCurrentResult,
   skillCountTotal,
   skipLogoTransition,
+  startDailyChallenge,
   startGame,
   startSkillTraining,
+  startSpectatorLeague,
   updateCooldownHud,
   updateCooldownIndicator,
   updateHealthBar,

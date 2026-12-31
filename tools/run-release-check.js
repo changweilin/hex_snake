@@ -14,6 +14,7 @@ const parallelStages = [
     checks: [
       { script: "check:static", reason: "run UTF-8 text, JSON data, asset manifest, dist size, and app readiness checks in parallel" },
       { script: "test:quick", reason: "run fast gameplay and data unit checks" },
+      { script: "test:features", reason: "verify daily challenge and spectator league ESM modules" },
       { script: "test:network", reason: "verify LAN relay room routing and protocol metadata" }
     ]
   },

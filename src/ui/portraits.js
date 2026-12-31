@@ -60,6 +60,7 @@ export function createPortraitsController({
     uiDom.startButton.hidden = !visible;
     const hideModes = !visible || (isRunning() && !isGameOver());
     uiDom.computerBattleButton.hidden = hideModes;
+    if (uiDom.dailyChallengeButton) uiDom.dailyChallengeButton.hidden = hideModes;
     uiDom.skillTrainingButton.hidden = hideModes;
     uiDom.replayArchiveButton.hidden = true;
     uiDom.introCloseButton.hidden = true;
@@ -77,6 +78,7 @@ export function createPortraitsController({
     uiDom.overlayText.hidden = true;
     uiDom.startButton.hidden = false;
     uiDom.computerBattleButton.hidden = false;
+    if (uiDom.dailyChallengeButton) uiDom.dailyChallengeButton.hidden = false;
     uiDom.skillTrainingButton.hidden = false;
     uiDom.replayArchiveButton.hidden = true;
     uiDom.introCloseButton.hidden = true;
@@ -95,6 +97,7 @@ export function createPortraitsController({
     uiDom.overlayText.hidden = true;
     uiDom.startButton.hidden = true;
     uiDom.computerBattleButton.hidden = true;
+    if (uiDom.dailyChallengeButton) uiDom.dailyChallengeButton.hidden = true;
     uiDom.skillTrainingButton.hidden = true;
     uiDom.replayArchiveButton.hidden = true;
     uiDom.introCloseButton.hidden = false;

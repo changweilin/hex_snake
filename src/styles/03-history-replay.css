@@ -450,11 +450,29 @@
       accent-color: var(--accent);
     }
 
+    #spectatorLeagueButton {
+      justify-self: start;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 800;
+      line-height: 1.2;
+    }
+
+    #spectatorLeagueButton.is-active {
+      border-color: rgba(255, 209, 102, 0.72);
+      background: rgba(255, 209, 102, 0.22);
+      color: #ffe39b;
+    }
+
     .relay-score {
       color: var(--muted);
       font-size: 0.76rem;
       font-weight: 800;
       white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-variant-numeric: tabular-nums;
     }
 
     @media (max-width: 620px) {

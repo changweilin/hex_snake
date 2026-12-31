@@ -1,6 +1,6 @@
 import { attackHitStunChances, attackStats, attackVisualType, bandDistanceFromTotalWidth, bandShapeFromTotalWidth, boardLineThrough, cellsNearCells, characterForVisualType, circleDamageMultiplier, damageSnake, directionFromSourceToTarget, directionScreenAngle, directionalAttackTarget, launchAttack, lineBandDamageMultiplier, lobsterFistPath, nextWrappedCell, ownerDirection, pointAlongPath, setDirection, turnDistance } from "./game/combat-rules.js";
 import { Dom, GameAI, GameAbout, GameAudio, GameConfig, GamePlatform, GamePresentationState, GameRender, GameRenderGame, GameReplay, GameRuntimeState, GameStats, GameStorage, GameUI, keyLabel, normalizeKey } from "./game/context.js";
-import { autoStartGame, beginStartLogoCountdown, canRestartAfterGameOver, copyCurrentResultFromControl, createStartingSnake, hexPath, isPlayerAutoControlActive, isRelayModeAvailable, openGameOverCharacterSelect, openMatchHistoryFromEntry, renderReplaySpeedMenu, replaySpeedOptions, resetAutoBattleStepTimers, resetGame, resize, returnToStartScreen, setAutoSpeedMenuOpen, setComputerBattleSpeed, setMobileSheetTab, setReplaySpeedMenuOpen, setStatus, shareCurrentResult, skipLogoTransition, startGame, startSkillTraining, updateHud } from "./game/match-hud.js";
+import { autoStartGame, beginStartLogoCountdown, canRestartAfterGameOver, copyCurrentResultFromControl, createStartingSnake, hexPath, isPlayerAutoControlActive, isRelayModeAvailable, openGameOverCharacterSelect, openMatchHistoryFromEntry, renderReplaySpeedMenu, replaySpeedOptions, resetAutoBattleStepTimers, resetGame, resize, returnToStartScreen, setAutoSpeedMenuOpen, setComputerBattleSpeed, setMobileSheetTab, setReplaySpeedMenuOpen, setStatus, shareCurrentResult, skipLogoTransition, startDailyChallenge, startGame, startSkillTraining, startSpectatorLeague, updateHud } from "./game/match-hud.js";
 import { canOwnerTurn, clearRelayRestartTimer, handleLocalNetworkChoiceChanged, hexDistance, isNetworkRoomActive, isOwnerDamageImmune, networkAdapter, networkOwnerIsLocal, networkRoleReveal, refreshNetworkLobbyPresentation, sandwormUndergroundAlpha, sendNetworkLobbyState, setNetworkRoleReveal, setRelayMode, toggleNetworkReadyFromStartButton, updateAutoBattleControls } from "./game/network-session.js";
 import { beginSettingsPageSwipe, cancelSettingsPageSwipe, finishSettingsPageSwipe, handlePlatformBackButton, isSettingsInteractiveTarget, moveSettingsPageSwipe, setGmOpen, setNetworkOpen, setSettingsOpen, suppressSettingsPageClickAfterDrag, toggleNetworkSettings, toggleSettings } from "./game/panels-shell.js";
 import { applyGmSettingsChanged, applyKeybinds, applyLateGameModePreset, applyMidGameModePreset, applySelectedControlProfile, applyUltimateModePreset, axialToPixel, buildCells, clampInitialBombs, clampInitialEnergy, clampInitialStock, commitPendingDirectionKeybind, deleteSelectedControlProfile, flashAttackButton, keyOf, loadSavedCharacterChoices, loadSavedGmSettings, refreshGmPreview, releaseAttackButtonHighlight, renderControlProfiles, resetGmParameters, saveCharacterChoices, saveCurrentControlProfile, saveGmSettings, saveKeybinds, saveSelectedControlProfileId, selectedControlProfile, setAttackButtonHighlight, setComputerDifficulty, setControlProfileStatus, setFoodCount, setGmMode, setGridSize, setInitialBombs, setInitialEnergy, setInitialLength, setInitialSpeed, setInitialStock, setLeftHandMode, setLowPowerPreference, setPendingDirectionKeybind, setPerfStatsVisible, setSelectedControlProfileId, setSettingsLocked, stableVariantIndex, syncCharacterInputs, syncLowPowerMode, triggerTouchFeedback, updateAttackButtons, updateGmPresetHighlight, updatePerfOverlay, updateSettingsActionMode } from "./game/settings-profiles.js";
@@ -618,6 +618,8 @@ import { beginBoardAttackPointer, cancelBoardAttackPointer, cancelControlPadAtta
     Dom.rulesButton.addEventListener("click", GameUI.openRulesModal);
     Dom.rulesCloseButton.addEventListener("click", GameUI.closeRulesModal);
     Dom.skillTrainingButton.addEventListener("click", startSkillTraining);
+    if (Dom.dailyChallengeButton) Dom.dailyChallengeButton.addEventListener("click", startDailyChallenge);
+    if (Dom.spectatorLeagueButton) Dom.spectatorLeagueButton.addEventListener("click", startSpectatorLeague);
     Dom.rulesContent.addEventListener("click", event => {
       if (event.target.closest("[data-open-tutorial]")) GameUI.showTutorial(0);
     });
@@ -671,6 +673,7 @@ import { beginBoardAttackPointer, cancelBoardAttackPointer, cancelControlPadAtta
       const tabButton = event.target.closest("[data-match-history-tab]");
       const playButton = event.target.closest("[data-replay-play]");
       const favoriteButton = event.target.closest("[data-replay-favorite]");
+      const exportButton = event.target.closest("[data-replay-export]");
       const deleteButton = event.target.closest("[data-replay-delete]");
       if (tabButton) {
         GameReplay.setTab(tabButton.dataset.matchHistoryTab);
@@ -685,9 +688,25 @@ import { beginBoardAttackPointer, cancelBoardAttackPointer, cancelControlPadAtta
         GameReplay.toggleFavorite(favoriteButton.dataset.replayFavorite);
         return;
       }
+      if (exportButton) {
+        GameReplay.exportRecord(exportButton.dataset.replayExport);
+        return;
+      }
       if (deleteButton) {
         GameReplay.deleteRecord(deleteButton.dataset.replayDelete, deleteButton.dataset.replaySection);
       }
+    });
+    Dom.replayImportButton?.addEventListener("click", () => {
+      if (!Dom.replayImportInput) return;
+      Dom.replayImportInput.value = "";
+      Dom.replayImportInput.click();
+    });
+    Dom.replayImportInput?.addEventListener("change", () => {
+      const file = Dom.replayImportInput.files?.[0];
+      if (!file) return;
+      file.text()
+        .then(text => GameReplay.importRecordText(text))
+        .catch(() => GameReplay.importRecordText(""));
     });
     Dom.replayPlayButton.addEventListener("click", () => {
       GameReplay.togglePlaybackPaused();

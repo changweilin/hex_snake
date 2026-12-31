@@ -23,8 +23,9 @@
 
 ## P3 — 產品延伸（上架穩定後再做）
 
-- [ ] Replay 匯出／匯入與對局摘要分享。
-- [ ] 每日挑戰（daily seed）與 AI vs AI 觀戰聯賽。
+- [x] Replay 匯出／匯入與對局摘要分享（每筆重播支援 JSON 匯出，收藏頁支援驗證後匯入 JSON，並納入 smoke test 檢查）。
+- [x] 每日挑戰（daily seed，固定每日雙方角色／難度／棋盤／食物／初速，記錄每日勝場與最高分，結束自動還原玩家原本設定）。
+- [x] AI vs AI 觀戰聯賽（於自動對弈列提供「聯賽」全角色循環賽排程、即時積分榜與冠軍結算，並由 `npm run test:features` 自動化驗證）。
 - [ ] Phase 3 WebRTC DataChannel（LAN WebSocket 穩定後視需求啟動）。
 
 ## 常用驗證指令

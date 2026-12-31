@@ -18,6 +18,7 @@
     const resultHighlights = document.querySelector("#resultHighlights");
     const startButton = document.querySelector("#startButton");
     const computerBattleButton = document.querySelector("#computerBattleButton");
+    const dailyChallengeButton = document.querySelector("#dailyChallengeButton");
     const skillTrainingButton = document.querySelector("#skillTrainingButton");
     const replayArchiveButton = document.querySelector("#replayArchiveButton");
     const resultSharePanel = document.querySelector("#resultSharePanel");
@@ -49,6 +50,8 @@
     const favoriteReplayList = document.querySelector("#favoriteReplayList");
     const recentReplayCount = document.querySelector("#recentReplayCount");
     const favoriteReplayCount = document.querySelector("#favoriteReplayCount");
+    const replayImportButton = document.querySelector("#replayImportButton");
+    const replayImportInput = document.querySelector("#replayImportInput");
     const statsModal = replayModal;
     const statsModalClose = replayModalClose;
     const statsSummary = document.querySelector("#statsSummary");
@@ -63,6 +66,7 @@
     const autoPauseButton = document.querySelector("[data-auto-pause]");
     const relayPanel = document.querySelector("#relayPanel");
     const relayModeInput = document.querySelector("#relayModeInput");
+    const spectatorLeagueButton = document.querySelector("#spectatorLeagueButton");
     const relayScore = document.querySelector("#relayScore");
     const introCloseButton = document.querySelector("#introCloseButton");
     const winnerPortrait = document.querySelector("#winnerPortrait");
@@ -177,6 +181,7 @@
       resultHighlights,
       startButton,
       computerBattleButton,
+      dailyChallengeButton,
       skillTrainingButton,
       replayArchiveButton,
       resultSharePanel,
@@ -208,6 +213,8 @@
       favoriteReplayList,
       recentReplayCount,
       favoriteReplayCount,
+      replayImportButton,
+      replayImportInput,
       statsModal,
       statsModalClose,
       statsSummary,
@@ -222,6 +229,7 @@
       autoPauseButton,
       relayPanel,
       relayModeInput,
+      spectatorLeagueButton,
       relayScore,
       introCloseButton,
       winnerPortrait,

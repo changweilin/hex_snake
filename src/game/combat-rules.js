@@ -1100,7 +1100,7 @@ import { endGame, step } from "./simulation-input.js";
         GameRuntimeState.gameOverRelayStartOptions = null;
         GameRuntimeState.relayRestartTimer = setTimeout(() => {
           GameRuntimeState.relayRestartTimer = null;
-          if (!GameRuntimeState.relayMode) return;
+          if (!GameRuntimeState.relayMode && !GameRuntimeState.spectatorLeague) return;
           startGame(nextOptions);
         }, Math.max(900, GameConfig.gameOverRestartDelayMs + 80));
       }

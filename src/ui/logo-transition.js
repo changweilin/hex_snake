@@ -168,6 +168,7 @@ export function createLogoTransitionController({
     uiDom.overlayText.hidden = true;
     uiDom.startButton.hidden = true;
     uiDom.computerBattleButton.hidden = true;
+    if (uiDom.dailyChallengeButton) uiDom.dailyChallengeButton.hidden = true;
     uiDom.replayArchiveButton.hidden = true;
     uiDom.introCloseButton.hidden = true;
     uiDom.winnerPortrait.hidden = false;

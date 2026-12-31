@@ -11,7 +11,8 @@ const staticChecks = [
   { name: "data:check", script: "tools/check-utf8-json.js" },
   { name: "check:assets", script: "tools/check-assets.js" },
   { name: "check:size", script: "tools/check-dist-size.js" },
-  { name: "app:check", script: "tools/check-app-readiness.js" }
+  { name: "app:check", script: "tools/check-app-readiness.js" },
+  { name: "store:check", script: "tools/check-store-readiness.js" }
 ];
 
 function runCheck(check) {

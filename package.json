@@ -52,7 +52,8 @@
     "text:check": "node tools/check-text-encoding.js",
     "test": "node tools/run-tests.js",
     "test:quick": "node tools/run-tests.js --quick",
-    "test:heavy": "node tools/run-tests.js --heavy-only"
+    "test:heavy": "node tools/run-tests.js --heavy-only",
+    "test:features": "node tools/feature-extensions-test.mjs"
   },
   "devDependencies": {
     "@capacitor/android": "^8.3.4",

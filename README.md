@@ -6,17 +6,17 @@
 
 遊戲支援：
 
-- 角色選擇、角色對話/立繪資產動態載入
-- 人機對戰（P1 vs P2）
-- 進階控制設定（方向鍵綁定、特殊技能按鍵、左手模式）
+- 角色選擇、角色對話／立繪資產動態載入
+- 人機對戰（P1 vs P2）、技能訓練、每日挑戰（固定每日種子）與 AI 觀戰聯賽
+- 進階控制設定（方向鍵綁定、特殊技能按鍵、左手模式、設定配置檔）
 - 食物／資源系統、攻擊蓄力與冷卻機制、生命值與回合統計
-- 回放系統、重播封存、設定與戰績快取（`localStorage`）
-- LAN / Wi-Fi 房間連線、Host / Guest 對戰與本機 WebSocket relay
+- 回放系統、重播封存、JSON 重播匯出／匯入、設定與戰績快取（`localStorage` / Capacitor Preferences）
+- LAN / Wi-Fi 房間連線、QR Code 邀請、Host / Guest 對戰與本機 WebSocket relay
 - AI 策略資料與模擬調參工作流（`tools/`）
 
-前端入口為 `index.html`，遊戲初始化於 `src/main.js`，並透過載入器動態注入 `src/` 目錄中的模組化腳本（`state`, `dom`, `ui`, `characters`, `audio`, `replay`, `ai`, `render`, `game`）。
+前端入口為 `index.html`，開發模式由 `src/main.js` 載入原生 ES Module（`src/main-module.js`），正式建置由 `build.js` 透過 `esbuild` 打包為 `dist/assets/app.bundle.js`（附 VLQ sourcemap）與 `dist/src/styles.css`。
 
-專案進度、發布控管與下一步統一維護於 [`doc/project-management.md`](doc/project-management.md)。
+專案進度、發布控管與待辦事項統一維護於 [`TODO.md`](TODO.md)。
 
 ## 2) 核心功能特性 (Features)
 
@@ -128,10 +128,14 @@ npm run android:bundle:signed
 ### 常用指令
 
 ```bash
-npm run test
+npm run check:static
 npm run test:quick
+npm run test:features
 npm run test:network
-npm run test:smoke
+npm run test:e2e
+npm run release:check
+npm run test
+npm run test:heavy
 npm run simulate
 npm run simulate:run
 npm run simulate:jobs
@@ -147,7 +151,7 @@ npm run reports:dashboard:serve
 
 1. 執行 `npm run dev`
 2. 開啟 `http://localhost:6287`
-3. 點擊 `Start` 開局
+3. 點擊「開始」、「每日挑戰」、「自動對弈」或「技能訓練」開局
 4. 進入設定可調整：
    - 難度
    - 角色
@@ -159,21 +163,22 @@ npm run reports:dashboard:serve
 .
 ├─ index.html              # 遊戲頁面、DOM 結構、載入器入口
 ├─ server.js               # 本機靜態伺服器（支援 --dist、PORT、HOST）
-├─ build.js                # 建置腳本（輸出 dist/、資源清單與大小檢查）
+├─ build.js                # esbuild 正式打包腳本（輸出 dist/、資源清單與大小檢查）
+├─ TODO.md                 # 專案進度、待辦與發布主控入口
 ├─ package.json            # Scripts / 套件依賴定義
 ├─ package-lock.json
 ├─ dist/                   # 打包輸出（可選，通常由 CI/發佈使用）
-├─ src/                    # 遊戲核心邏輯
-│  ├─ main.js              # 載入進度、載入各模組腳本
-│  ├─ game.js              # 遊戲核心規則與回合流程
-│  ├─ state.js             # 遊戲狀態模型
-│  ├─ render.js            # 畫面與動畫繪製
-│  ├─ ui.js                # 畫面控制、HUD 與操作介面
-│  ├─ dom.js               # DOM 互動綁定
-│  ├─ characters.js        # 角色資料與選擇流程
-│  ├─ audio.js             # 音效載入與播放控制
-│  ├─ ai.js                # AI 決策邏輯
-│  ├─ replay.js            # 回放紀錄與回放匯入/重播
+├─ src/                    # 遊戲核心 ES Modules
+│  ├─ main.js              # 載入進度與原生 ES Module 啟動器
+│  ├─ main-module.js       # 正式建置入口（供 esbuild 打包）
+│  ├─ game.js + game/      # 遊戲主控與子模組（對戰、HUD、每日挑戰、觀戰聯賽等）
+│  ├─ render.js + render/  # 六角棋盤離屏快取與技能特效渲染模組
+│  ├─ ui.js + ui/          # 介面、教學、規則、立繪與結算分享模組
+│  ├─ styles.css + styles/ # 模組化樣式（基礎、覆蓋層、戰報、側欄、響應式）
+│  ├─ network.js + network/# LAN WebSocket 連線與離線 QR Code 產生器
+│  ├─ replay.js + replay/  # 重播錄製、播放與 JSON 匯出／匯入編解碼器
+│  ├─ ai.js / rules-core.js# AI 決策與共用六角格核心演算法
+│  └─ state.js / dom.js / characters.js / audio.js / stats.js
 ├─ data/                   # 遊戲資料（JSON）
 │  ├─ characters.json
 │  ├─ balance.json
@@ -184,23 +189,23 @@ npm run reports:dashboard:serve
 │  ├─ portraits/
 │  ├─ audio/
 │  └─ screenshots/
-├─ tools/                  # AI 調參、模擬、回歸測試工具
-│  ├─ sim-core.js
-│  ├─ simulate-balance.js
+├─ tools/                  # AI 調參、模擬、靜態檢查與回歸測試工具
+│  ├─ check-static.js
+│  ├─ feature-extensions-test.mjs
+│  ├─ run-e2e.js
+│  ├─ run-release-check.js
 │  ├─ run-tests.js
-│  ├─ run-strategy-optimization.js
-│  ├─ tune-*.js
-│  └─ ...
-├─ doc/                    # 專案操作與策略文件
-│  ├─ project-management.md # 專案進度與發布主控入口
-│  ├─ follow-up-execution-list.md
-│  ├─ legacy-global-dependencies.md
-│  ├─ strategy-optimization-sop.md
-│  └─ ...
+│  └─ sim-core.js / tune-*.js / ...
+├─ doc/                    # 設計規格與策略 SOP 文件
+│  ├─ character-move-details.md
+│  ├─ character-voice-design.md
+│  ├─ deploy-relay-render.md
+│  └─ strategy-optimization-sop.md
+├─ store/                  # 商店上架草稿、隱私政策與發布檢核表
 ├─ reports/                # 模擬/訓練結果輸出與歷程快照
 ├─ .github/
 │  └─ workflows/
-│     └─ deploy.yml       # GitHub Pages CI/CD
+│     └─ deploy.yml        # GitHub Pages CI/CD
 └─ README.md
 ```
 

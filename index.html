@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="src/styles.css">
 </head>
 <body>
-  <div class="page-loading-progress" id="pageLoadingProgress" role="progressbar" aria-label="Page loading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+  <div class="page-loading-progress" id="pageLoadingProgress" role="progressbar" aria-label="頁面載入進度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
     <div class="page-loading-card">
       <div class="page-loading-copy">
         <span class="page-loading-kicker">HEX SNAKE</span>
@@ -86,6 +86,7 @@
             <div class="result-highlights" id="resultHighlights" hidden></div>
             <div class="dialog-actions">
               <button id="startButton" type="button">開始</button>
+              <button id="dailyChallengeButton" class="secondary" type="button">每日挑戰</button>
               <button id="computerBattleButton" class="secondary" type="button">自動對弈</button>
               <button id="skillTrainingButton" class="secondary" type="button">技能訓練</button>
               <button id="replayArchiveButton" class="secondary" type="button" data-match-history-entry="post-match" hidden>戰報</button>
@@ -326,14 +327,14 @@
         </div>
         </div>
         </div>
-        <div class="settings-content" id="networkContent" hidden aria-modal="true" role="dialog" aria-label="LAN Wi-Fi multiplayer">
+        <div class="settings-content" id="networkContent" hidden aria-modal="true" role="dialog" aria-label="區域連線對戰">
         <div class="settings-dialog">
         <div class="settings-panel-header">
           <strong>區域連線</strong>
           <button class="secondary settings-panel-close" id="networkCloseButton" type="button" aria-label="關閉區域連線">&times;</button>
         </div>
         <div class="settings-modal-body">
-          <section class="network-section" id="networkPanel" aria-label="LAN Wi-Fi multiplayer">
+          <section class="network-section" id="networkPanel" aria-label="區域連線對戰">
             <h2>LAN / Wi-Fi 雙人連線</h2>
             <div class="network-room-row">
               <button id="networkCreateButton" type="button">建立房間</button>
@@ -344,7 +345,7 @@
                 <span>掃碼加入</span>
                 <button id="networkCopyInviteButton" class="secondary network-copy-button" type="button">複製</button>
               </div>
-              <div id="networkInviteQr" class="network-invite-qr" aria-label="LAN join QR code"></div>
+              <div id="networkInviteQr" class="network-invite-qr" aria-label="加入區域連線 QR Code"></div>
               <a id="networkInviteUrl" class="network-invite-url" href="#" target="_blank" rel="noopener noreferrer"></a>
             </div>
             <label class="field settings-toggle-field network-reveal-field">
@@ -419,6 +420,7 @@
               <input id="relayModeInput" type="checkbox">
               <span>接力賽</span>
             </label>
+            <button id="spectatorLeagueButton" class="secondary" type="button" title="啟動全角色循環觀戰聯賽">聯賽</button>
             <div class="relay-score" id="relayScore"><span class="owner-name is-p1">P1</span> 0 勝 / <span class="owner-name is-p2">P2</span> 0 勝 / 平手 0</div>
           </div>
         </div>
@@ -435,14 +437,14 @@
     </div>
   </div>
   <div class="portrait-lightbox" id="portraitLightbox" hidden aria-modal="true" role="dialog" aria-label="角色立繪">
-    <button class="secondary portrait-lightbox-variant" type="button" data-portrait-lightbox-direction="up" aria-label="Previous portrait version">&uarr; 幻獸版</button>
-    <button class="secondary portrait-lightbox-arrow" type="button" data-portrait-lightbox-shift="-1" aria-label="Previous">&lsaquo;</button>
+    <button class="secondary portrait-lightbox-variant" type="button" data-portrait-lightbox-direction="up" aria-label="上一種立繪版本">&uarr; 幻獸版</button>
+    <button class="secondary portrait-lightbox-arrow" type="button" data-portrait-lightbox-shift="-1" aria-label="上一位">&lsaquo;</button>
     <figure class="portrait-lightbox-figure">
       <img class="portrait-lightbox-image" id="portraitLightboxImage" alt="">
       <figcaption class="portrait-lightbox-caption" id="portraitLightboxCaption"></figcaption>
     </figure>
-    <button class="secondary portrait-lightbox-arrow" type="button" data-portrait-lightbox-shift="1" aria-label="Next">&rsaquo;</button>
-    <button class="secondary portrait-lightbox-variant" type="button" data-portrait-lightbox-direction="down" aria-label="Next portrait version">&darr; Q獸版</button>
+    <button class="secondary portrait-lightbox-arrow" type="button" data-portrait-lightbox-shift="1" aria-label="下一位">&rsaquo;</button>
+    <button class="secondary portrait-lightbox-variant" type="button" data-portrait-lightbox-direction="down" aria-label="下一種立繪版本">&darr; Q獸版</button>
     <button id="portraitLightboxClose" class="secondary portrait-lightbox-close" type="button">關閉</button>
   </div>
   <div class="replay-modal match-history-modal" id="replayModal" hidden aria-modal="true" role="dialog" aria-labelledby="replayTitle">
@@ -477,6 +479,10 @@
           <span id="favoriteReplayCount">0 / 5</span>
         </div>
         <div id="favoriteReplayList"></div>
+        <div class="app-stats-actions">
+          <button id="replayImportButton" class="secondary" type="button">匯入重播 JSON</button>
+          <input id="replayImportInput" type="file" accept="application/json,.json" hidden>
+        </div>
       </div>
       <div id="matchHistoryMasteryPanel" class="match-history-panel" role="tabpanel" data-match-history-panel="mastery" aria-labelledby="matchHistoryMasteryTab" hidden>
         <div class="replay-list-header">

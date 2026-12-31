@@ -4,6 +4,7 @@ import { autoBattleSpeedLabel, canRestartAfterGameOver, isPlayerAutoControlActiv
 import { setNetworkOpen } from "./panels-shell.js";
 import { cloneInitialStock, normalizeCharacterChoice, resetGmParameters, resolveCharacterChoice, saveCharacterChoices, setComputerDifficulty, setFoodCount, setGmMode, setGridSize, setInitialBombs, setInitialEnergy, setInitialLength, setInitialSpeed, setInitialStock, setSettingsLocked, syncCharacterInputs, updateGmControlState, updateGmPresetHighlight, updateSettingsActionMode } from "./settings-profiles.js";
 import { endGame } from "./simulation-input.js";
+import { currentLeagueMatch, formatLeagueStandings } from "./spectator-league.js";
 
     function clearRelayRestartTimer() {
       if (!GameRuntimeState.relayRestartTimer) return;
@@ -40,9 +41,21 @@ import { endGame } from "./simulation-input.js";
     }
 
     function updateRelayControls() {
-      const visible = !GameReplay.isPlaybackMode() && (GameRuntimeState.relayMode || (GameRuntimeState.running && !GameRuntimeState.gameOver && isRelayModeAvailable()));
+      const visible = !GameReplay.isPlaybackMode() && (GameRuntimeState.relayMode || Boolean(GameRuntimeState.spectatorLeague) || (GameRuntimeState.running && !GameRuntimeState.gameOver && isRelayModeAvailable()));
       Dom.relayPanel.hidden = !visible;
       Dom.relayModeInput.checked = GameRuntimeState.relayMode;
+      const league = GameRuntimeState.spectatorLeague;
+      if (Dom.spectatorLeagueButton) {
+        Dom.spectatorLeagueButton.textContent = league && !league.completed ? "聯賽中" : "聯賽";
+        Dom.spectatorLeagueButton.classList.toggle("is-active", Boolean(league && !league.completed));
+      }
+      if (league) {
+        const match = currentLeagueMatch(league);
+        const nameForId = id => GameUI.characterForId(id)?.name || id;
+        const roundText = match ? `聯賽 ${match.index + 1}/${match.total}` : "聯賽完賽";
+        Dom.relayScore.textContent = `${roundText} · ${formatLeagueStandings(league, nameForId, 3)}`;
+        return;
+      }
       Dom.relayScore.innerHTML = `<span class="owner-name is-p1">P1</span> ${GameRuntimeState.relayPlayerWins} 勝 / <span class="owner-name is-p2">P2</span> ${GameRuntimeState.relayComputerWins} 勝 / 平手 ${GameRuntimeState.relayDraws}`;
     }
 

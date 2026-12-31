@@ -1,3 +1,5 @@
+import { buildReplayExportPayload, parseImportedReplayPayload as parseReplayJsonPayload, safeReplayExportFilename } from "./replay/codec.js";
+
     const replayRecentKey = "hexSnakeReplayRecent";
     const replayFavoritesKey = "hexSnakeReplayFavorites";
     const replaySpeedKey = "hexSnakeReplaySpeed";
@@ -277,6 +279,7 @@
         actions.append(
           createReplayActionButton("播放", { replayPlay: record.id }),
           createReplayActionButton(isReplayFavorite(record.id) ? "取消最愛" : "加入最愛", { replayFavorite: record.id }, "secondary"),
+          createReplayActionButton("匯出", { replayExport: record.id }, "secondary"),
           createReplayActionButton("刪除", {
             replayDelete: record.id,
             replaySection: favoriteSection ? "favorite" : "recent"
@@ -357,6 +360,66 @@
       replaySaveList(key, replayLoadList(key).filter(record => record.id !== recordId));
       setReplayMessage("已刪除紀錄。");
       refreshReplayModal();
+    }
+
+    function parseImportedReplayPayload(rawText) {
+      return parseReplayJsonPayload(rawText, {
+        maxSnapshots: replayMaxSnapshots,
+        normalizeRecord: normalizeReplayRecord,
+        titleFor: replayTitleFor
+      });
+    }
+
+    function exportReplayRecord(recordId) {
+      const record = findReplayRecord(recordId);
+      if (!record) {
+        setReplayMessage("找不到要匯出的重播紀錄。");
+        return false;
+      }
+      const payload = buildReplayExportPayload(record, normalizeReplayRecord);
+      try {
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = safeReplayExportFilename(record.id);
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setReplayMessage("已匯出重播 JSON 檔案。");
+        return true;
+      } catch {
+        setReplayMessage("匯出重播失敗，請稍後再試。");
+        return false;
+      }
+    }
+
+    function importReplayText(rawText) {
+      const result = parseImportedReplayPayload(rawText);
+      if (!result.ok) {
+        setReplayMessage(result.error);
+        return false;
+      }
+      const record = result.record;
+      const favorites = replayLoadList(replayFavoritesKey).filter(item => item.id !== record.id);
+      const recent = replayLoadList(replayRecentKey).filter(item => item.id !== record.id);
+      let targetTab = "favorite";
+      if (favorites.length < replayLimit) {
+        favorites.unshift(record);
+        replaySaveList(replayFavoritesKey, favorites);
+      } else {
+        targetTab = "recent";
+        recent.unshift(record);
+        while (recent.length > replayLimit) recent.pop();
+        replaySaveList(replayRecentKey, recent);
+      }
+      refreshReplayModal();
+      setMatchHistoryTab(targetTab);
+      setReplayMessage(targetTab === "favorite"
+        ? "已匯入重播至收藏清單。"
+        : "收藏已滿 5 場，已匯入重播至最近清單。");
+      return true;
     }
 
     function replayDuration(record) {
@@ -690,6 +753,9 @@
       },
       findRecord: findReplayRecord,
       toggleFavorite: toggleReplayFavorite,
+      exportRecord: exportReplayRecord,
+      importRecordText: importReplayText,
+      parseImportedPayload: parseImportedReplayPayload,
       deleteRecord: deleteReplayRecord,
       startPlayback: startReplayPlayback,
       exitPlayback: exitReplayPlayback,
